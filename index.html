@@ -1,30 +1,103 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Demo: Online-Tickets Kuckucksbähnel</title><style>:root{--gruen:#1f4d35;--rot:#8c2f25;--papier:#f6f1e4;--gelb:#e8b931}
-*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--papier);color:#22201c}
-header{background:var(--gruen);color:#fff;padding:14px 16px;border-bottom:5px solid var(--gelb)}header h1{margin:0;font-size:1.3rem}
-main{max-width:720px;margin:auto;padding:12px}
-section,.box{background:#fff;border:1px solid #d8cfb8;border-radius:10px;padding:14px;margin:12px 0}
-h2{margin:0 0 10px;font-size:1.1rem;color:var(--gruen)}
-label{display:block;margin:8px 0 2px;font-size:.9rem}
-input,select,textarea{font:inherit;width:100%;padding:9px;border:1px solid #b9ad90;border-radius:7px;background:#fff}
-input[type=checkbox]{width:auto;margin-right:6px}input[type=number]{width:5.5rem}
-button{font:inherit;padding:10px 16px;border:0;border-radius:7px;background:var(--gruen);color:#fff;cursor:pointer;margin:4px 4px 0 0}
-button.zweit{background:#e8e2d0;color:#22201c}button.rot{background:var(--rot)}
-.zeile{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #eee}
-.klein{font-size:.85rem;color:#6b6455}.summe{font-size:1.3rem;font-weight:700;text-align:right;margin-top:10px}
-.meldung{padding:10px;border-radius:7px;background:#fdecea;color:var(--rot);margin:10px 0}.meldung.gut{background:#e6f2e9;color:var(--gruen)}
-.demo{background:var(--gelb);text-align:center;padding:5px;font-weight:600;font-size:.9rem}
-.qr{width:220px;max-width:100%;display:block;margin:10px auto}video{width:100%;border-radius:8px}
-nav button{background:#e8e2d0;color:#22201c}nav button.an{background:var(--gruen);color:#fff}
-@media print{header,.demo,.nichtdrucken{display:none}body{background:#fff}}
+<title>Demo: Online-Tickets Kuckucksbähnel</title><style>:root{--wald:#17402e;--wald2:#225a40;--tanne:#0f2d20;--messing:#c99a2e;--messing2:#e6c36a;--papier:#f7f3e9;--karte:#fff;--linie:#e4dccb;--text:#26231e;--grau:#6f6858;--rot:#a23a2c;--gruen:#2e7d52;--serif:Georgia,'Iowan Old Style','Times New Roman',serif;--sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--schatten:0 1px 2px rgba(30,25,10,.06),0 8px 24px rgba(30,25,10,.07)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.5 var(--sans);background:var(--papier);color:var(--text);-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--serif);font-weight:700;margin:0}
+a{color:var(--wald2)}
+/* Titelbereich */
+.hero{position:relative;background:linear-gradient(#27543f,#17402e 70%);color:#fff;overflow:hidden}
+.hero .inhalt{position:relative;z-index:2;max-width:960px;margin:auto;padding:34px 20px 150px}
+.hero .marke{font-size:.8rem;letter-spacing:.18em;text-transform:uppercase;color:var(--messing2);font-weight:600}
+.hero h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;margin:8px 0 10px}
+.hero p{margin:0;max-width:34em;color:#dfe9e2;font-size:1.05rem}
+.hero svg{position:absolute;left:0;right:0;bottom:-1px;width:100%;height:190px;z-index:1}
+.kopf-klein{background:var(--wald);color:#fff;border-bottom:4px solid var(--messing);padding:16px 20px}
+.kopf-klein h1{font-size:1.25rem;max-width:960px;margin:auto}
+.vorteile{max-width:960px;margin:-26px auto 0;padding:0 16px;position:relative;z-index:3;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.vorteile div{background:var(--karte);border-radius:12px;padding:12px 14px;box-shadow:var(--schatten);font-size:.9rem;display:flex;gap:10px;align-items:center}
+.vorteile b{display:block;font-size:.95rem}.vorteile i{font-style:normal;font-size:1.5rem}
+main{max-width:960px;margin:auto;padding:8px 16px 110px}
+.raster{display:grid;grid-template-columns:1fr;gap:0}
+@media(min-width:860px){.raster{grid-template-columns:1fr 340px;gap:22px;align-items:start}.seite{position:sticky;top:16px}}
+section,.box{background:var(--karte);border:1px solid var(--linie);border-radius:16px;padding:20px;margin:16px 0;box-shadow:var(--schatten)}
+.schritt{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.schritt span{width:30px;height:30px;border-radius:50%;background:var(--wald);color:var(--messing2);display:grid;place-items:center;font:700 .95rem var(--serif);flex:none}
+.schritt h2{font-size:1.2rem;color:var(--tanne)}
+h2{font-size:1.2rem;color:var(--tanne);margin-bottom:12px}
+/* Fahrtage */
+.tage{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tag{position:relative}.tag input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer;margin:0}
+.tag label{display:block;margin:0;border:2px solid var(--linie);border-radius:12px;padding:10px 12px;background:#fff;transition:.15s;font-size:.95rem}
+.tag b{display:block;font:700 1.05rem var(--serif)}.tag small{color:var(--grau)}
+.tag input:checked+label{border-color:var(--wald2);background:#eef5f0;box-shadow:0 0 0 3px rgba(34,90,64,.12)}
+.tag input:focus-visible+label{outline:3px solid var(--messing)}
+.tag input:disabled+label{opacity:.5;background:#f1eee6}
+/* Fahrkarten */
+.art{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--linie)}
+.art:last-of-type{border-bottom:0}.art b{display:block}.art .preis{white-space:nowrap;font:700 1.05rem var(--serif);color:var(--wald2)}
+.art .zusatz{font-size:.85rem;color:var(--grau);margin-top:2px}
+.art select{width:auto;padding:3px 6px;font-size:.85rem;border-radius:6px}
+.stepper{display:flex;align-items:center;border:1px solid var(--linie);border-radius:999px;background:#faf8f2;flex:none}
+.stepper button{width:40px;height:40px;border-radius:50%;margin:0;padding:0;background:transparent;color:var(--wald);font-size:1.4rem;line-height:1}
+.stepper button:hover{background:#e9e3d2}
+.stepper input{width:2.2rem;text-align:center;border:0;background:transparent;font-weight:700;padding:0;-moz-appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none}
+/* Formular */
+label{display:block;margin:12px 0 4px;font-size:.88rem;font-weight:600;color:#4a4536}
+input,select,textarea{font:inherit;width:100%;padding:11px 12px;border:1px solid #cfc5ac;border-radius:10px;background:#fff;color:var(--text)}
+input:focus,select:focus,textarea:focus{outline:3px solid rgba(201,154,46,.35);border-color:var(--messing)}
+.hak{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:.88rem;margin-top:14px}
+.hak input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--wald2)}
+button{font:inherit;font-weight:600;padding:12px 20px;border:0;border-radius:10px;background:var(--wald);color:#fff;cursor:pointer;margin:6px 6px 0 0;transition:.15s}
+button:hover{background:var(--wald2)}button:disabled{opacity:.55;cursor:wait}
+button.zweit{background:#ece6d4;color:var(--text)}button.zweit:hover{background:#e2dac2}
+button.rot{background:var(--rot)}button.gross{width:100%;padding:15px;font-size:1.05rem;background:linear-gradient(var(--messing2),var(--messing));color:#2b2108;box-shadow:0 2px 0 #9b7519}
+button.gross:hover{filter:brightness(1.05)}
+.klein{font-size:.85rem;color:var(--grau)}
+.meldung{padding:12px 14px;border-radius:10px;background:#fcebe8;color:var(--rot);margin:12px 0;font-size:.95rem}.meldung.gut{background:#e5f3ea;color:var(--gruen)}
+/* Zusammenfassung */
+.sum .z{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:.93rem}
+.sum .leer{color:var(--grau);font-size:.93rem}
+.sum .ges{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--tanne);margin-top:8px;padding-top:10px;font:700 1.35rem var(--serif)}
+.leiste{position:fixed;left:0;right:0;bottom:0;z-index:20;background:#fff;border-top:1px solid var(--linie);box-shadow:0 -6px 20px rgba(0,0,0,.08);padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.leiste b{font:700 1.3rem var(--serif)}.leiste button{margin:0}
+@media(min-width:860px){.leiste{display:none}}
+.fuss{text-align:center;color:var(--grau);font-size:.82rem;padding:10px 16px 130px}
+/* Ticket */
+.ticket{max-width:460px;margin:22px auto;background:#fff;border-radius:18px;box-shadow:var(--schatten);overflow:hidden;border:1px solid var(--linie)}
+.ticket .kopf{background:var(--wald);color:#fff;padding:18px 22px;border-bottom:4px solid var(--messing)}
+.ticket .kopf small{color:var(--messing2);letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.ticket .kopf h2{color:#fff;margin:4px 0 0;font-size:1.4rem}
+.ticket .rumpf{padding:20px 22px}.ticket .rumpf .z{display:flex;justify-content:space-between;padding:4px 0}
+.ticket .abriss{position:relative;border-top:2px dashed #cfc5ac;margin:0 14px}
+.ticket .abriss:before,.ticket .abriss:after{content:'';position:absolute;top:-13px;width:24px;height:24px;border-radius:50%;background:var(--papier);border:1px solid var(--linie)}
+.ticket .abriss:before{left:-26px}.ticket .abriss:after{right:-26px}
+.ticket .stumpf{padding:18px 22px 24px;text-align:center}
+.qr{width:210px;max-width:100%;display:block;margin:0 auto 8px}
+.code{font:700 1.25rem ui-monospace,Menlo,monospace;letter-spacing:.12em}
+.chip{display:inline-block;padding:4px 12px;border-radius:999px;font-size:.82rem;font-weight:700;background:#e5f3ea;color:var(--gruen)}.chip.x{background:#fcebe8;color:var(--rot)}.chip.w{background:#fbf0d4;color:#7d5c0b}
+.aktionen{max-width:460px;margin:0 auto;text-align:center}
+/* Schalter / Demo-Leiste */
+.demo{background:var(--messing);color:#2b2108;text-align:center;padding:5px;font-weight:700;font-size:.85rem}
+.umschalter{background:var(--tanne);text-align:center;padding:9px 12px;font-size:.9rem}
+.umschalter a{color:#fff;margin:0 12px;font-weight:600;text-decoration:none;border-bottom:2px solid transparent;padding-bottom:2px}.umschalter a:hover{border-color:var(--messing2)}
+.umschalter .klein{color:#a9bcb1;display:block;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}nav button{margin:0;background:#ece6d4;color:var(--text)}nav button.an{background:var(--wald);color:#fff}
+.zeile{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--linie)}
+video{width:100%;border-radius:12px;margin-top:10px}
+@media(max-width:620px){.art{align-items:flex-start}.art>div:last-child{flex-direction:column-reverse;align-items:flex-end;gap:6px!important}.vorteile{grid-template-columns:1fr}.hero .inhalt{padding-bottom:100px}}
+@media print{.demo,.umschalter,.hero,.vorteile,.nichtdrucken,.leiste,.fuss{display:none!important}body{background:#fff}.ticket{box-shadow:none;margin:0 auto}}
 
-.umschalter{text-align:center;padding:8px}.umschalter a{margin:0 10px;color:var(--gruen);font-weight:600}</style></head><body>
+</style></head><body>
 <div class="umschalter nichtdrucken"><a href="?">Shop (Fahrgast)</a><a href="?schalter">Schalter (Verein)</a><a href="#" id="reset">Demo zurücksetzen</a><br><span class="klein">Ideen-Entwurf · Preise, Zeiten und Fahrtage sind Beispielwerte</span></div>
 <div id="seite"></div><template id="t-shop">
-<header><h1>🚂 Kuckucksbähnel – Online-Tickets ab Neustadt</h1></header>
-<main id="inhalt">Lädt …</main>
+<div class="hero"><div class="inhalt"><div class="marke">Eisenbahnmuseum Neustadt/Weinstraße</div><h1>Kuckucksbähnel</h1><p>Online-Tickets für Ihre Fahrt mit der Museumsbahn ab Neustadt – bequem buchen, am Schalter einlösen.</p></div>
+<svg viewBox="0 0 1200 190" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g transform="translate(0 20)"><path d="M0 95 C150 55 280 105 430 70 S720 40 860 80 1050 60 1200 85 V190 H0Z" fill="#1d4d38"/><path d="M0 120 C200 90 360 130 560 105 S900 90 1200 118 V190 H0Z" fill="#0f2d20"/><g fill="#0b2218"><path d="M60 120l14-38 14 38zM96 124l12-30 12 30zM1040 118l14-40 14 40zM1078 124l12-30 12 30z"/></g>
+<g transform="translate(470 88)" fill="#f7f3e9"><rect x="0" y="12" width="92" height="26" rx="4"/><rect x="62" y="0" width="34" height="38" rx="3"/><rect x="8" y="0" width="12" height="14"/><rect x="104" y="14" width="64" height="24" rx="3"/><rect x="176" y="14" width="64" height="24" rx="3"/><g fill="#c99a2e"><rect x="0" y="36" width="244" height="4"/></g><g fill="#0f2d20"><circle cx="20" cy="42" r="8"/><circle cx="46" cy="42" r="8"/><circle cx="76" cy="42" r="8"/><circle cx="122" cy="42" r="6"/><circle cx="152" cy="42" r="6"/><circle cx="194" cy="42" r="6"/><circle cx="224" cy="42" r="6"/></g></g><rect x="0" y="136" width="1200" height="3" fill="#c99a2e" opacity=".5"/></g></svg></div>
+<div class="vorteile"><div><i>🎫</i><span><b>Ticket sofort digital</b>mit QR-Code</span></div><div><i>🚂</i><span><b>Einlösen in Neustadt</b>am Schalter vor Abfahrt</span></div><div><i>👨‍👩‍👧</i><span><b>Familienkarten</b>für Ihren Ausflug</span></div></div>
+<main id="inhalt">Lädt …</main><div class="fuss">Eisenbahnmuseum Neustadt/Weinstraße · Kuckucksbähnel</div>
 </template><template id="t-schalter">
-<header><h1>Schalter & Verwaltung</h1></header><main>
+<header class="kopf-klein"><h1>Schalter &amp; Verwaltung · Online-Tickets</h1></header><main>
 <form id="login" hidden class="box"><label>E-Mail</label><input name="email" type="email" required><label>Passwort</label><input name="pw" type="password" required><button>Anmelden</button></form>
 <nav id="nav" hidden></nav><div id="meldung"></div><div id="inhalt"></div></main>
 </template>
@@ -12757,7 +12830,7 @@ function zeige() {
   stoppe();
   const d = daten;
   if (reiter === 'Einlösen') {
-    inhalt.innerHTML = `<section><button id="scan">QR-Code scannen</button><video playsinline hidden></video><form id="hand"><label>oder Code eintippen</label><input name="code" autocomplete="off" required><button class="zweit">Prüfen</button></form></section><div id="ergebnis"></div>`;
+    inhalt.innerHTML = `<section><h2>Ticket einlösen</h2><button id="scan">📷 QR-Code scannen</button><video playsinline hidden></video><form id="hand"><label>oder Code eintippen</label><input name="code" autocomplete="off" required><button class="zweit">Prüfen</button></form></section><div id="ergebnis"></div>`;
     $('#scan').onclick = scannen;
     $('#hand').onsubmit = e => { e.preventDefault(); pruefen(e.target.code.value); };
   } else if (reiter === 'Bestellungen') {
@@ -12787,24 +12860,28 @@ if (App.DEMO) lade(); else {
 } else {
 const { api, esc, eur, tag } = App, $ = s => document.querySelector(s), inhalt = $('#inhalt');
 let angebot;
-const meldung = (t, gut) => { $('#meldung').innerHTML = t ? `<div class="meldung ${gut ? 'gut' : ''}">${esc(t)}</div>` : ''; $('#meldung').scrollIntoView({ block: 'nearest' }); };
+const meldung = (t, gut) => { if (!$('#meldung')) return; $('#meldung').innerHTML = t ? `<div class="meldung ${gut ? 'gut' : ''}">${esc(t)}</div>` : ''; $('#meldung').scrollIntoView({ block: 'nearest' }); };
 
 async function shop() {
   angebot = await api('angebot');
   if (!angebot.fahrtage.length) { inhalt.innerHTML = '<section>Zurzeit sind keine Fahrtage online buchbar.</section>'; return; }
   const e = angebot.einstellungen;
-  inhalt.innerHTML = `<form id="f">
-  <section><h2>1. Fahrtag</h2><select name="datum">${angebot.fahrtage.map(f => `<option value="${f.datum}" ${f.frei ? '' : 'disabled'}>${tag(f.datum)}, ${esc(f.abfahrt)} Uhr – ${f.frei ? f.frei + ' Plätze online frei' : 'online ausgebucht'}</option>`).join('')}</select></section>
-  <section><h2>2. Fahrkarten</h2>${Kern.ARTEN.map(a => `<div class="zeile"><span>${a.name}<br><span class="klein">${eur(Kern.onlinePreis(e, a.id))}${a.familie ? ' · 2 Erwachsene + <select name="kinder_' + a.id + '" style="width:auto;padding:2px"><option value="2">bis 2 Kinder</option><option value="3">3 Kinder</option></select>' : ''}</span></span><input type="number" min="0" max="15" value="0" name="${a.id}" aria-label="${a.name}"></div>`).join('')}
-  <label>Gutscheincodes (mit Komma trennen)</label><input name="gutscheine" autocomplete="off"><div class="summe" id="summe">0,00 €</div></section>
-  <section><h2>3. Deine Angaben</h2><label>Name</label><input name="name" required maxlength="80"><label>E-Mail</label><input name="email" type="email" required>
-  <label><input type="checkbox" name="zustimmung" required>Ich akzeptiere die AGB und habe die Datenschutzhinweise gelesen.</label>
-  <div id="meldung"></div><button>Zahlungspflichtig bestellen</button></section></form>
-  <section><h2>Gruppenanfrage</h2><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.map(f => `<option value="${f.datum}">${tag(f.datum)}</option>`).join('')}</select>
-  <label>Erwachsene</label><input type="number" name="erwachsene" min="0" value="0"><label>Kinder</label><input type="number" name="kinder" min="0" value="0">
-  <label>Name / Verein</label><input name="name" required><label>E-Mail</label><input type="email" name="email" required><label>Nachricht</label><textarea name="nachricht" maxlength="500"></textarea>
-  <label><input type="checkbox" name="zustimmung" required>Ich habe die Datenschutzhinweise gelesen.</label>
-  <div id="gm"></div><button class="zweit">Unverbindlich anfragen</button></form></section>`;
+  inhalt.innerHTML = `<div class="raster"><form id="f"><div>
+  <section><div class="schritt"><span>1</span><h2>Fahrtag wählen</h2></div><div class="tage">${angebot.fahrtage.map((f, i) => `<div class="tag"><input type="radio" name="datum" id="d${i}" value="${f.datum}" ${f.frei ? '' : 'disabled'}><label for="d${i}"><b>${tag(f.datum)}</b>ab ${esc(f.abfahrt)} Uhr<br><small>${f.frei ? (f.frei < 10 ? 'nur noch ' + f.frei + ' Plätze' : 'Plätze frei') : 'ausgebucht'}</small></label></div>`).join('')}</div></section>
+  <section><div class="schritt"><span>2</span><h2>Fahrkarten</h2></div>${Kern.ARTEN.map(a => `<div class="art"><div><b>${a.name}</b><div class="zusatz">${a.familie ? '2 Erwachsene + <select name="kinder_' + a.id + '" aria-label="Kinder"><option value="2">bis 2 Kinder</option><option value="3">3 Kinder</option></select>' : 'pro Person'}</div></div><div style="display:flex;align-items:center;gap:14px"><span class="preis">${eur(Kern.onlinePreis(e, a.id))}</span><div class="stepper"><button type="button" data-s="-1" data-f="${a.id}" aria-label="weniger">−</button><input type="number" min="0" max="15" value="0" name="${a.id}" aria-label="${a.name}"><button type="button" data-s="1" data-f="${a.id}" aria-label="mehr">+</button></div></div></div>`).join('')}
+  <label>Gutscheincode (mehrere mit Komma trennen)</label><input name="gutscheine" autocomplete="off" placeholder="optional"></section>
+  <section id="angaben"><div class="schritt"><span>3</span><h2>Ihre Angaben</h2></div><label>Name</label><input name="name" required maxlength="80" autocomplete="name"><label>E-Mail-Adresse</label><input name="email" type="email" required autocomplete="email"><div class="klein" style="margin-top:4px">Ihr Ticket wird Ihnen hier angezeigt und per E-Mail geschickt.</div>
+  <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich akzeptiere die AGB und habe die Datenschutzhinweise gelesen.</span></label></section></div>
+  <aside class="seite"><section class="sum"><h2>Ihre Bestellung</h2><div id="zeilen"></div><div class="ges"><span>Gesamt</span><span id="summe">0,00 €</span></div><div id="meldung"></div><button class="gross" id="kaufen">Zahlungspflichtig bestellen</button><p class="klein" style="margin:10px 0 0;text-align:center">Kein Konto nötig · Ticket sofort nach Zahlung</p></section></aside></form></div>
+  <section><div class="schritt"><span>✉</span><h2>Gruppe ab 16 Personen? Anfrage stellen</h2></div><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.map(f => `<option value="${f.datum}">${tag(f.datum)}</option>`).join('')}</select>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Erwachsene</label><input type="number" name="erwachsene" min="0" value="0"></div><div><label>Kinder</label><input type="number" name="kinder" min="0" value="0"></div></div>
+  <label>Name / Verein</label><input name="name" required><label>E-Mail-Adresse</label><input type="email" name="email" required><label>Nachricht</label><textarea name="nachricht" maxlength="500" rows="3"></textarea>
+  <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich habe die Datenschutzhinweise gelesen.</span></label>
+  <div id="gm"></div><button class="zweit">Unverbindlich anfragen</button></form></section>
+  <div class="leiste"><div><span class="klein">Gesamt</span><br><b id="summe2">0,00 €</b></div><button type="button" id="weiter">Weiter zu Ihren Angaben</button></div>`;
+  $('[name=datum]:not(:disabled)').checked = true;
+  document.querySelectorAll('[data-s]').forEach(k => k.onclick = () => { const i = $(`input[name=${k.dataset.f}]`); i.value = Math.max(0, Math.min(15, +i.value + +k.dataset.s)); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  $('#weiter').onclick = () => $('#angaben').scrollIntoView({ behavior: 'smooth' });
   const f = $('#f');
   f.oninput = rechnen;
   f.onsubmit = bestellen;
@@ -12817,18 +12894,23 @@ async function shop() {
 }
 const korb = d => Kern.ARTEN.map(a => ({ art: a.id, anzahl: d.get(a.id), kinder: d.get('kinder_' + a.id) }));
 function rechnen() {
-  try { $('#summe').textContent = eur(Kern.rechne(korb(new FormData($('#f'))), angebot.einstellungen).summe) + ($('[name=gutscheine]').value ? ' (Gutscheine werden beim Bestellen abgezogen)' : ''); }
-  catch (x) { $('#summe').textContent = x.message.startsWith('Bitte') ? '0,00 €' : x.message; }
+  const fm = new FormData($('#f')); let r;
+  try { r = Kern.rechne(korb(fm), angebot.einstellungen); }
+  catch (x) { r = null; var fehler = x.message.startsWith('Bitte mindestens') ? '' : x.message; }
+  $('#zeilen').innerHTML = r ? r.zeilen.map(z => `<div class="z"><span>${z.anzahl} × ${esc(z.name)}</span><span>${eur(z.anzahl * z.einzel)}</span></div>`).join('') : `<div class="leer">${esc(fehler || 'Noch keine Fahrkarten gewählt.')}</div>`;
+  const t = r ? eur(r.summe) : '0,00 €';
+  $('#summe').textContent = $('#summe2').textContent = t;
+  if (r && fm.get('gutscheine').trim()) $('#zeilen').insertAdjacentHTML('beforeend', '<div class="z klein"><span>Gutscheine werden beim Bestellen abgezogen</span></div>');
 }
 async function bestellen(ev) {
   ev.preventDefault();
-  const d = new FormData(ev.target), knopf = ev.target.querySelector('button');
+  const d = new FormData(ev.target), knopf = $('#kaufen');
   knopf.disabled = true; meldung('');
   try {
     const b = await api('bestellen', { datum: d.get('datum'), korb: korb(d), name: d.get('name'), email: d.get('email'), zustimmung: !!d.get('zustimmung'), gutscheine: d.get('gutscheine').split(',') });
     if (b.zahlungsUrl) location.href = b.zahlungsUrl;
     else if (App.DEMO && b.status === 'offen') {
-      inhalt.innerHTML = `<section><h2>Bezahlen (simuliert)</h2><p>Betrag: <b>${eur(b.summe)}</b></p><p class="klein">Im Echtbetrieb steht hier die Zahlungsseite von Stripe.</p><button id="ja">Zahlung erfolgreich</button><button id="nein" class="zweit">Abbrechen</button></section>`;
+      inhalt.innerHTML = `<section style="max-width:460px;margin:30px auto;text-align:center"><h2>Bezahlen (simuliert)</h2><p style="font:700 2rem Georgia,serif;margin:6px 0">${eur(b.summe)}</p><p class="klein">Im Echtbetrieb sehen Sie hier die sichere Zahlungsseite Ihres Zahlungsanbieters.</p><button id="ja" class="gross">Zahlung erfolgreich (Demo)</button><button id="nein" class="zweit">Abbrechen</button></section>`;
       $('#ja').onclick = async () => { await api('bezahlt', { code: b.code }); location.search = '?ticket=' + b.code; };
       $('#nein').onclick = async () => { await api('verfallen', { code: b.code }); shop(); };
     } else location.search = '?ticket=' + b.code;
@@ -12836,11 +12918,13 @@ async function bestellen(ev) {
 }
 async function ticket(code) {
   const b = await api('ticket', { code });
-  const status = { offen: 'Zahlung wird noch bestätigt – Seite bitte gleich neu laden.', bezahlt: 'Gültig', ausgegeben: 'Bereits eingelöst', storniert: 'Storniert', verfallen: 'Verfallen (nicht bezahlt)' }[b.status];
-  inhalt.innerHTML = `<section><h2>Dein Ticket</h2><div class="meldung ${b.status === 'bezahlt' ? 'gut' : ''}">${status}</div>
-  <p><b>${tag(b.datum)}</b>, Abfahrt ${esc(b.abfahrt)} Uhr ab Neustadt<br>${esc(b.name)}</p>${b.zeilen.map(z => `<div>${z.anzahl} × ${esc(z.name)}</div>`).join('')}<p>Betrag: ${eur(b.summe)}</p>
-  ${b.status === 'bezahlt' ? `<img class="qr" alt="QR-Code" src="${App.qrBild(b.code)}">` : ''}<p style="text-align:center;font:700 1.3rem monospace">${esc(b.code)}</p>
-  <p class="klein">Bitte vor Abfahrt am Schalter in Neustadt vorzeigen.</p><button class="nichtdrucken" onclick="print()">Drucken / als PDF speichern</button> <button class="zweit nichtdrucken" onclick="location.href=location.pathname">Zur Buchung</button></section>`;
+  const st = { offen: ['w', 'Zahlung wird bestätigt'], bezahlt: ['', 'Gültig'], ausgegeben: ['x', 'Bereits eingelöst'], storniert: ['x', 'Storniert'], verfallen: ['x', 'Nicht bezahlt'] }[b.status];
+  inhalt.innerHTML = `<div class="ticket"><div class="kopf"><small>Online-Ticket</small><h2>Kuckucksbähnel ab Neustadt</h2></div>
+  <div class="rumpf"><p style="margin:0 0 10px"><span class="chip ${st[0]}">${st[1]}</span></p>
+  <div class="z"><span class="klein">Fahrtag</span><b>${tag(b.datum)}</b></div><div class="z"><span class="klein">Abfahrt</span><b>${esc(b.abfahrt)} Uhr</b></div><div class="z"><span class="klein">Name</span><b>${esc(b.name)}</b></div>
+  <div style="border-top:1px solid var(--linie);margin:10px 0">${b.zeilen.map(z => `<div class="z"><span>${z.anzahl} × ${esc(z.name)}</span></div>`).join('')}</div><div class="z"><span class="klein">Betrag</span><b>${eur(b.summe)}</b></div></div>
+  <div class="abriss"></div><div class="stumpf">${b.status === 'bezahlt' ? `<img class="qr" alt="QR-Code" src="${App.qrBild(b.code)}">` : ''}<div class="code">${esc(b.code)}</div><p class="klein" style="margin:8px 0 0">Bitte vor Abfahrt am Schalter in Neustadt vorzeigen.<br>Dort erhalten Sie Ihre Fahrkarten.</p></div></div>
+  <div class="aktionen nichtdrucken"><button onclick="print()">Drucken / als PDF speichern</button><button class="zweit" onclick="location.href=location.pathname">Neue Buchung</button></div>`;
 }
 const code = new URLSearchParams(location.search).get('ticket');
 (code ? ticket(code) : shop()).catch(x => inhalt.innerHTML = `<div class="meldung">${esc(x.message)}</div>`);
