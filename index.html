@@ -1,4 +1,8 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17402e"><meta name="color-scheme" content="light">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script>/* Interne Seite (?schalter) als App installierbar – nur wenn die Datei über https mit manifest.json, sw.js und icons/ ausgeliefert wird */
+if (/[?&]schalter/.test(location.search) && location.protocol !== 'file:') { var l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l);
+  if ('serviceWorker' in navigator) addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); }); }</script>
 <title>Schulung: Online-Tickets Kuckucksbähnel</title><style>:root{--wald:#17402e;--wald2:#225a40;--tanne:#0f2d20;--messing:#c99a2e;--messing2:#e6c36a;--papier:#f7f3e9;--karte:#fff;--linie:#e4dccb;--text:#26231e;--grau:#6f6858;--rot:#a23a2c;--gruen:#2e7d52;--serif:Georgia,'Iowan Old Style','Times New Roman',serif;--sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--schatten:0 1px 2px rgba(30,25,10,.06),0 8px 24px rgba(30,25,10,.07)}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font:16px/1.5 var(--sans);background:var(--papier);color:var(--text);-webkit-font-smoothing:antialiased}
@@ -135,6 +139,8 @@ dialog.verbundlogin{border:0;border-radius:14px;padding:24px;max-width:min(420px
 dialog.verbundlogin::backdrop{background:rgba(10,30,20,.7)}
 dialog.verbundlogin h2{margin:0 0 6px}
 dialog.verbundlogin input{width:100%;box-sizing:border-box}
+.chip.sonder{background:#7b2d3b;color:#fff;display:inline-block;margin-bottom:4px;font-size:.72rem}
+[hidden]{display:none!important}
 
 </style></head><body>
 <div class="umschalter nichtdrucken"><a href="?">Shop (Fahrgast)</a><a href="?schalter">Schalter (Verein)</a><br><span class="klein">Schulungs-Verbund · Daten aus dem Fahrgastzähler (Schulung) · Preise sind Beispielwerte</span></div>
@@ -12712,8 +12718,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return { zeilen, personen, rabatt, summe: summe - rabatt };
   }
 
+  // Gutschein = eine Fahrt: Einzelperson = Hin- und Rückfahrt Erwachsene, Familie = Hin- und Rückfahrt Familie (Online-Preis)
+  const gutscheinPreis = (e, typ) => onlinePreis(e, typ === 'familie' ? 'hr_fam' : 'hr_erw');
+  // Fahrt-Kennung: reguläre Fahrten = Datum, Sonderfahrten = Datum_xxxx
+  const fid = f => f.id || f.datum;
+  // Preise einer Fahrt: Sonderfahrten haben feste Online-Preise (kein Aufschlag), reguläre Fahrten die Shop-Preise
+  const preiseFuer = (e, f) => f && f.art === 'sonder' && f.preise ? { preise: f.preise, aufschlag: 0 } : e;
   const frei = f => Math.max(0, f.kontingent - f.reserviert - f.ausgegeben);
-  const api = { namensteil, ARTEN, STANDARD, MAX_PERSONEN, Fehler, pruefe, ganz, text, mail, zufall, onlinePreis, rechne, frei };
+  const api = { namensteil, ARTEN, STANDARD, MAX_PERSONEN, Fehler, pruefe, ganz, text, mail, zufall, onlinePreis, rechne, frei, gutscheinPreis, fid, preiseFuer };
   if (typeof module !== 'undefined') module.exports = api; else root.Kern = api;
 })(globalThis);
 
@@ -12735,9 +12747,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   // Plätze und Gutscheine freigeben (erst alles lesen, dann schreiben)
   async function freigeben(t, b, status) {
-    const f = await t.get('fahrtage', b.datum);
+    const f = await t.get('fahrtage', b.fahrt || b.datum);
     f.reserviert -= b.personen;
-    t.set('fahrtage', b.datum, f);
+    t.set('fahrtage', K.fid(f), f);
     for (const c of b.gutscheine) t.set('gutscheine', c.code, { code: c.code, typ: c.typ, status: 'frei' });
     b.status = status;
     t.set('bestellungen', b.code, b);
@@ -12747,8 +12759,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     async angebot(t) {
       const e = await einstellungen(t);
       const fahrtage = (await t.liste('fahrtage')).filter(f => f.aktiv && f.datum >= heute())
-        .sort((a, b) => a.datum.localeCompare(b.datum))
-        .map(f => ({ datum: f.datum, abfahrt: f.abfahrt, frei: K.frei(f) }));
+        .sort((a, b) => (a.datum + a.abfahrt).localeCompare(b.datum + b.abfahrt))
+        .map(f => ({ id: K.fid(f), datum: f.datum, abfahrt: f.abfahrt, art: f.art || 'regel', titel: f.titel || '', beschreibung: f.beschreibung || '',
+          nurOnline: f.art === 'sonder', preise: f.art === 'sonder' ? f.preise : undefined, frei: K.frei(f) }));
       return { einstellungen: e, fahrtage };
     },
     async bestellen(t, d) {
@@ -12758,7 +12771,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const email = K.mail(d.email);
       pruefe(d.zustimmung === true, 'Bitte AGB und Datenschutzhinweise bestätigen.');
       const e = await einstellungen(t);
-      const f = await t.get('fahrtage', text(d.datum, 10) || '-');
+      const f = await t.get('fahrtage', text(d.datum, 30) || '-');
       pruefe(f && f.aktiv && f.datum >= heute(), 'Dieser Fahrtag ist nicht buchbar.');
       const codes = [...new Set((d.gutscheine || []).map(c => text(c, 20).toUpperCase()).filter(Boolean))];
       pruefe(codes.length <= 10, 'Zu viele Gutscheine.');
@@ -12768,26 +12781,49 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         pruefe(g && g.status === 'frei', `Gutschein ${c} ist ungültig oder schon verwendet.`);
         gs.push(g);
       }
-      const r = K.rechne(d.korb, e, gs);
+      pruefe(!(f.art === 'sonder' && gs.length), 'Gutscheine gelten nicht für Sonderfahrten.');
+      const r = K.rechne(d.korb, K.preiseFuer(e, f), gs);
+      if (f.art === 'sonder') pruefe(r.zeilen.every(z => z.einzel > 0), 'Diese Kartenart wird für die Sonderfahrt nicht angeboten.');
       pruefe(r.personen <= K.frei(f), `Online sind nur noch ${K.frei(f)} Plätze frei.`);
-      const b = { code: K.zufall(12), datum: f.datum, abfahrt: f.abfahrt, name, email, ...r,
+      const b = { code: K.zufall(12), fahrt: K.fid(f), datum: f.datum, abfahrt: f.abfahrt, titel: f.titel || '', name, email, ...r,
         gutscheine: gs.map(g => ({ code: g.code, typ: g.typ })),
         status: r.summe ? 'offen' : 'bezahlt', erstellt: new Date().toISOString() };
       f.reserviert += r.personen;
-      t.set('fahrtage', f.datum, f);
+      t.set('fahrtage', K.fid(f), f);
       for (const g of gs) t.set('gutscheine', g.code, { ...g, status: r.summe ? 'gesperrt' : 'eingeloest', bestellung: b.code });
       t.set('bestellungen', b.code, b);
       return b;
     },
     async ticket(t, d) { return holeBestellung(t, d.code); },
+    async meineRechte() { return { scanner: true, manager: true }; }, // Demo: ohne Anmeldung alles erlaubt
+    // Gutscheine online kaufen: Codes entstehen sofort, gelten aber erst nach der Zahlung; Versand per E-Mail
+    async gutscheinKaufen(t, d) {
+      pruefe(['einzel', 'familie'].includes(d.typ), 'Bitte die Gutscheinart wählen.');
+      const anzahl = ganz(d.anzahl, 10); pruefe(anzahl >= 1, 'Bitte die Anzahl wählen.');
+      const vor = K.namensteil(d.vorname, 'den Vornamen'), nach = K.namensteil(d.nachname, 'den Nachnamen');
+      const email = K.mail(d.email);
+      pruefe(d.zustimmung === true, 'Bitte AGB und Datenschutzhinweise bestätigen.');
+      const e = await einstellungen(t), einzel = K.gutscheinPreis(e, d.typ);
+      const k = { id: K.zufall(12), typ: d.typ, anzahl, einzel, summe: einzel * anzahl, name: vor + ' ' + nach, email, status: 'offen',
+        codes: Array.from({ length: anzahl }, () => K.zufall(10)), erstellt: new Date().toISOString() };
+      for (const c of k.codes) t.set('gutscheine', c, { code: c, typ: d.typ, status: 'gesperrt', kauf: k.id });
+      t.set('gutscheinkaeufe', k.id, k);
+      return k;
+    },
+    async gutscheinKauf(t, d) {
+      const k = await t.get('gutscheinkaeufe', text(d.id, 20).toUpperCase() || '-');
+      pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+      return k.status === 'bezahlt' ? k : { ...k, codes: [] }; // Codes erst nach Zahlung sichtbar
+    },
     async gruppeAnfragen(t, d) {
-      const g = { id: K.zufall(10), datum: text(d.datum, 10), name: text(d.name, 80), email: K.mail(d.email),
+      const g = { id: K.zufall(10), datum: text(d.datum, 30), name: text(d.name, 80), email: K.mail(d.email),
         erwachsene: ganz(d.erwachsene, 200), kinder: ganz(d.kinder, 200), nachricht: text(d.nachricht, 500), status: 'angefragt' };
       pruefe(g.name, 'Bitte den Namen angeben.');
       pruefe(d.zustimmung === true, 'Bitte die Datenschutzhinweise bestätigen.');
       pruefe(g.erwachsene + g.kinder >= 2, 'Bitte die Gruppengröße angeben.');
       const f = await t.get('fahrtage', g.datum || '-');
-      pruefe(f && f.aktiv && f.datum >= heute(), 'Dieser Fahrtag ist nicht buchbar.');
+      pruefe(f && f.aktiv && f.datum >= heute() && f.art !== 'sonder', 'Dieser Fahrtag ist nicht buchbar.');
+      g.fahrt = K.fid(f); g.datum = f.datum;
       t.set('gruppen', g.id, g);
       return { id: g.id };
     }
@@ -12803,6 +12839,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       t.set('bestellungen', b.code, b);
       return { ...b, neu: true };
     },
+    async gutscheinBezahlt(t, d) {
+      const k = await t.get('gutscheinkaeufe', text(d.id, 20).toUpperCase() || '-');
+      pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+      if (k.status !== 'offen') return { ...k, neu: false };
+      k.status = 'bezahlt';
+      for (const c of k.codes) t.set('gutscheine', c, { code: c, typ: k.typ, status: 'frei', kauf: k.id });
+      t.set('gutscheinkaeufe', k.id, k);
+      // E-Mail an den Käufer (Demo: Postausgang im Schalter; Echtbetrieb: Versand über den Mail-Dienst)
+      const art = k.typ === 'familie' ? 'Familien-Gutschein' : 'Einzelperson-Gutschein';
+      t.set('mails', K.zufall(10), { an: k.email, kauf: k.id, zeit: new Date().toISOString(), betreff: `Ihre Kuckucksbähnel-Gutscheine (${k.anzahl} × ${art})`,
+        text: `Guten Tag ${k.name},\n\nvielen Dank für Ihren Einkauf. Ihre Gutscheincodes (je einmal einlösbar bei der Online-Buchung):\n\n${k.codes.join('\n')}\n\nViel Freude auf dem Kuckucksbähnel!` });
+      return { ...k, neu: true };
+    },
+    async gutscheinVerfallen(t, d) {
+      const k = await t.get('gutscheinkaeufe', text(d.id, 20).toUpperCase() || '-');
+      pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+      if (k.status === 'offen') { k.status = 'verfallen'; for (const c of k.codes) t.set('gutscheine', c, { code: c, typ: k.typ, status: 'ungueltig', kauf: k.id }); t.set('gutscheinkaeufe', k.id, k); }
+      return k;
+    },
     async verfallen(t, d) {
       const b = await holeBestellung(t, d.code);
       if (b.status === 'offen') await freigeben(t, b, 'verfallen');
@@ -12817,17 +12872,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         fahrtage: sort(await t.liste('fahrtage'), 'datum'),
         bestellungen: sort(await t.liste('bestellungen'), 'datum'),
         gruppen: sort(await t.liste('gruppen'), 'datum'),
-        gutscheine: sort(await t.liste('gutscheine'), 'code') };
+        gutscheine: sort(await t.liste('gutscheine'), 'code'),
+        mails: (await t.liste('mails')).sort((a, b) => b.zeit.localeCompare(a.zeit)) };
     },
     async ausgeben(t, d) {
       const b = await holeBestellung(t, d.code);
       pruefe(b.status !== 'ausgegeben', 'Dieses Ticket wurde schon eingelöst!');
       pruefe(b.status === 'bezahlt', 'Ticket ist nicht gültig (Status: ' + b.status + ').');
       pruefe(b.datum === heute() || d.trotzdem === true, `Ticket gilt für den ${b.datum}, nicht für heute.`);
-      const f = await t.get('fahrtage', b.datum);
+      const f = await t.get('fahrtage', b.fahrt || b.datum);
       f.reserviert -= b.personen; f.ausgegeben += b.personen;
       b.status = 'ausgegeben'; b.ausgegebenAm = new Date().toISOString();
-      t.set('fahrtage', b.datum, f); t.set('bestellungen', b.code, b);
+      t.set('fahrtage', K.fid(f), f); t.set('bestellungen', b.code, b);
       return b;
     },
     async stornieren(t, d) {
@@ -12836,13 +12892,29 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       await freigeben(t, b, 'storniert');
       return b;
     },
+    // Fahrt anlegen/ändern. Reguläre Fahrt = ein Eintrag je Datum; Sonderfahrt (Weinzug u. a.) = mehrere je Datum, nur online buchbar.
+    // "aktiv" entscheidet, ob die Fahrt im Shop angezeigt wird.
     async fahrtag(t, d) {
       pruefe(/^\d{4}-\d{2}-\d{2}$/.test(d.datum), 'Datum fehlt.');
-      const alt = await t.get('fahrtage', d.datum);
-      const f = { datum: d.datum, abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 500), aktiv: !!d.aktiv,
+      const sonder = d.art === 'sonder';
+      const id = sonder ? (text(d.id, 30) || d.datum + '_' + K.zufall(4)) : d.datum;
+      const alt = await t.get('fahrtage', id);
+      const f = { id, datum: d.datum, art: sonder ? 'sonder' : 'regel', abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 2000), aktiv: !!d.aktiv,
         reserviert: alt?.reserviert || 0, ausgegeben: alt?.ausgegeben || 0 };
       pruefe(f.abfahrt, 'Abfahrtszeit fehlt.');
-      t.set('fahrtage', d.datum, f);
+      if (sonder) {
+        f.titel = text(d.titel, 60); f.beschreibung = text(d.beschreibung, 400);
+        pruefe(f.titel, 'Bitte einen Titel angeben (z. B. Weinzug).');
+        f.preise = {}; for (const a of K.ARTEN) f.preise[a.id] = ganz(d.preise?.[a.id], 100000);
+        pruefe(Object.values(f.preise).some(p => p > 0), 'Bitte mindestens einen Preis (in Cent) eintragen. 0 = Kartenart nicht anbieten.');
+      }
+      t.set('fahrtage', id, f);
+      return f;
+    },
+    async fahrtSichtbar(t, d) {
+      const f = await t.get('fahrtage', text(d.id, 30) || '-');
+      pruefe(f, 'Fahrt nicht gefunden.');
+      f.aktiv = !!d.aktiv; t.set('fahrtage', K.fid(f), f);
       return f;
     },
     async preise(t, d) {
@@ -12898,11 +12970,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   const { pruefe, ganz, text } = K;
 
   const FZ = 'schulung_fahrten', BES = 'schulung_shop_bestellungen', GRP = 'schulung_shop_gruppen',
-    GUT = 'schulung_shop_gutscheine', EIN = 'schulung_shop_einstellungen', FT = 'schulung_shop_fahrtage', SCAN = 'schulung_scan';
+    GUT = 'schulung_shop_gutscheine', GKAUF = 'schulung_shop_gutscheinkaeufe', MAIL = 'schulung_shop_mails', EIN = 'schulung_shop_einstellungen', FT = 'schulung_shop_fahrtage', SCAN = 'schulung_scan';
   const heute = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
   // Shop-Ticketarten -> Schlüssel der Kassenapp / des Fahrgastzählers
   const KASSEN_KEY = { ef_erw: 'ea', ef_kind: 'ek', hr_erw: 'ra', hr_kind: 'rk', ef_fam: 'ef', hr_fam: 'rf' };
   const fahrtId = datum => `${datum}_d3`;
+  const fzId = f => f.art === 'sonder' ? `${f.datum}_sonderzug` : fahrtId(f.datum); // Sonderfahrt: Gegenstück im Fahrgastzähler ist der "Sonderzug", falls angelegt
   const n0 = x => Math.max(0, Number(x) || 0);
   // Standard-Anteil der Sitzplätze, der online verkauft werden darf (kann je Fahrtag im Schalter geändert werden)
   const ONLINE_ANTEIL = 0.4;
@@ -12912,11 +12985,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const lese = async (s, id) => { const x = await getDoc(doc(db, s, id)); return x.exists() ? x.data() : null; };
     const liste = async s => (await getDocs(collection(db, s))).docs.map(d => d.data());
 
-    // Fahrten (nur D3) aus dem Fahrgastzähler + Shop-Zähler zusammenführen
-    async function fahrtag(datum) {
-      const fz = await lese(FZ, fahrtId(datum));
+    // Regelfahrten (D3) kommen aus dem Fahrgastzähler, Sonderfahrten legt der Shop selbst an (nur online buchbar)
+    async function fahrtag(id) {
+      const s = (await lese(FT, id)) || {};
+      if (s.art === 'sonder') {
+        const fz = await lese(FZ, fzId(s));
+        const res = fz ? (await getDocs(collection(db, FZ, fzId(s), 'reservierungen'))).docs.map(d => d.data()).reduce((a, r) => a + n0(r.anzahl), 0) : 0;
+        const f = { ...s, id, abfahrt: s.abfahrt || '18:00', kontingent: n0(s.kontingent), reserviert: n0(s.reserviert), ausgegeben: n0(s.ausgegeben), aktiv: s.aktiv !== false,
+          fz: fz ? fzId(s) : null, reserviertGesamt: res };
+        f.physFrei = fz && n0(fz.sitzplaetze) ? Math.max(0, n0(fz.sitzplaetze) - res) : f.kontingent;
+        f.frei = Math.max(0, Math.min(K.frei(f), f.physFrei));
+        return f;
+      }
+      const datum = id, fz = await lese(FZ, fahrtId(datum));
       if (!fz) return null;
-      const s = (await lese(FT, datum)) || {};
       const res = (await getDocs(collection(db, FZ, fahrtId(datum), 'reservierungen'))).docs.map(d => d.data());
       return zusammen(fz, s, datum, res.reduce((a, r) => a + n0(r.anzahl), 0));
     }
@@ -12924,7 +13006,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const sitz = n0(fz.sitzplaetze);
       const gezaehlt = n0(fz.einzelperson) + n0(fz.erwachsene) + n0(fz.kinder) + n0(fz.familien) + n0(fz.gruppen);
       const kontingent = s.kontingent ?? Math.floor(sitz * ONLINE_ANTEIL);
-      const f = { datum, abfahrt: s.abfahrt || '10:45', kontingent, reserviert: n0(s.reserviert), ausgegeben: n0(s.ausgegeben),
+      const f = { id: datum, art: 'regel', fz: fahrtId(datum), datum, abfahrt: s.abfahrt || '10:45', kontingent, reserviert: n0(s.reserviert), ausgegeben: n0(s.ausgegeben),
         aktiv: s.aktiv !== false, sitzplaetze: sitz, gezaehlt, reserviertGesamt: resGesamt };
       // Gruppen zählen nicht zum Online-Kontingent, belegen aber echte Plätze im Zug -> nur als Obergrenze berücksichtigt
       f.physFrei = Math.max(0, sitz - gezaehlt - resGesamt);
@@ -12932,10 +13014,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       return f;
     }
     async function alleFahrtage() {
-      const fahrten = (await getDocs(collection(db, FZ))).docs.map(d => d.data()).filter(f => f.zug === 'd3' && f.fahrtag);
+      const regel = (await getDocs(collection(db, FZ))).docs.map(d => d.data()).filter(f => f.zug === 'd3' && f.fahrtag).map(f => f.fahrtag);
+      const sonder = (await liste(FT)).filter(f => f.art === 'sonder').map(f => f.id);
       const out = [];
-      for (const fz of fahrten) out.push(await fahrtag(fz.fahrtag));
-      return out.sort((a, b) => a.datum.localeCompare(b.datum));
+      for (const id of [...regel, ...sonder]) out.push(await fahrtag(id));
+      return out.sort((a, b) => (a.datum + a.abfahrt).localeCompare(b.datum + b.abfahrt));
+    }
+    // Rechte aus dem Benutzerprofil der anderen Apps: freigegeben = Scanner; buchungsmanagement (oder Admin) = alle Mitarbeiterfunktionen
+    async function rechte() {
+      const u = uid(); if (!u) return { scanner: false, manager: false };
+      const [b, a] = [await lese('benutzer', u), await lese('admins', u)];
+      const manager = !!a || !!(b && b.buchungsmanagement === true);
+      return { scanner: manager || !!(b && b.freigegeben === true), manager };
     }
     const einstellungen = async () => (await lese(EIN, 'shop')) || K.STANDARD;
 
@@ -12954,19 +13044,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       }
       return { erwachsene: erw, kinder: kin };
     }
-    async function zaehler(tx, datum) {
-      const s = await tx.get(doc(db, FT, datum));
-      return s.exists() ? s.data() : { datum, reserviert: 0, ausgegeben: 0 };
+    async function zaehler(tx, id) {
+      const s = await tx.get(doc(db, FT, id));
+      return s.exists() ? s.data() : { id, datum: id, reserviert: 0, ausgegeben: 0 };
     }
 
     // Plätze und Gutscheine freigeben, Reservierung im Fahrgastzähler entfernen
     async function freigeben(b, status) {
       await runTransaction(db, async tx => {
-        const s = await zaehler(tx, b.datum);
-        tx.set(doc(db, FT, b.datum), { ...s, reserviert: n0(s.reserviert) - b.personen });
+        const id = b.fahrt || b.datum, s = await zaehler(tx, id);
+        tx.set(doc(db, FT, id), { ...s, reserviert: n0(s.reserviert) - b.personen });
         for (const c of b.gutscheine) tx.set(doc(db, GUT, c.code), { code: c.code, typ: c.typ, status: 'frei' });
         tx.set(doc(db, BES, b.code), { ...b, status });
-        tx.delete(doc(db, FZ, fahrtId(b.datum), 'reservierungen', b.code));
+        if (b.fz) tx.delete(doc(db, FZ, b.fz, 'reservierungen', b.code));
       });
     }
 
@@ -12974,7 +13064,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       async angebot() {
         const e = await einstellungen();
         const fahrtage = (await alleFahrtage()).filter(f => f.aktiv)
-          .map(f => ({ datum: f.datum, abfahrt: f.abfahrt, frei: f.frei }));
+          .filter(f => f.datum >= heute())
+          .map(f => ({ id: f.id, datum: f.datum, abfahrt: f.abfahrt, art: f.art, titel: f.titel || '', beschreibung: f.beschreibung || '',
+            nurOnline: f.art === 'sonder', preise: f.art === 'sonder' ? f.preise : undefined, frei: f.frei }));
         return { einstellungen: e, fahrtage };
       },
       async bestellen(d) {
@@ -12983,9 +13075,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const name = vor + ' ' + nach, email = K.mail(d.email);
         pruefe(d.zustimmung === true, 'Bitte AGB und Datenschutzhinweise bestätigen.');
         const e = await einstellungen();
-        const datum = text(d.datum, 10) || '-';
+        const datum = text(d.datum, 30) || '-';
         const f = await fahrtag(datum);
-        pruefe(f && f.aktiv, 'Dieser Fahrtag ist nicht buchbar.');
+        pruefe(f && f.aktiv && f.datum >= heute(), 'Dieser Fahrtag ist nicht buchbar.');
         const codes = [...new Set((d.gutscheine || []).map(c => text(c, 20).toUpperCase()).filter(Boolean))];
         pruefe(codes.length <= 10, 'Zu viele Gutscheine.');
         const gs = [];
@@ -12994,9 +13086,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           pruefe(g && g.status === 'frei', `Gutschein ${c} ist ungültig oder schon verwendet.`);
           gs.push(g);
         }
-        const r = K.rechne(d.korb, e, gs);
+        pruefe(!(f.art === 'sonder' && gs.length), 'Gutscheine gelten nicht für Sonderfahrten.');
+        const r = K.rechne(d.korb, K.preiseFuer(e, f), gs);
+        if (f.art === 'sonder') pruefe(r.zeilen.every(z => z.einzel > 0), 'Diese Kartenart wird für die Sonderfahrt nicht angeboten.');
         pruefe(r.personen <= f.frei, `Online sind nur noch ${f.frei} Plätze frei.`);
-        const b = { code: K.zufall(12), datum, abfahrt: f.abfahrt, name, email, ...r,
+        const b = { code: K.zufall(12), fahrt: f.id, fz: f.fz, datum: f.datum, abfahrt: f.abfahrt, titel: f.titel || '', name, email, ...r,
           gutscheine: gs.map(g => ({ code: g.code, typ: g.typ })), status: r.summe ? 'offen' : 'bezahlt', erstellt: new Date().toISOString() };
         const split = aufteilung(r.zeilen);
         await runTransaction(db, async tx => {
@@ -13006,25 +13100,44 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           gdocs.forEach(x => pruefe(x.exists() && x.data().status === 'frei', 'Ein Gutschein wurde inzwischen verwendet.'));
           // Kontingent in der Transaktion noch einmal prüfen (zwei gleichzeitige Bestellungen)
           pruefe(n0(s.reserviert) + n0(s.ausgegeben) + r.personen <= f.kontingent, 'Das Online-Kontingent ist inzwischen ausgeschöpft.');
-          tx.set(doc(db, FT, datum), { ...s, datum, reserviert: n0(s.reserviert) + r.personen });
+          tx.set(doc(db, FT, datum), { ...s, id: datum, datum: f.datum, reserviert: n0(s.reserviert) + r.personen, ausgegeben: n0(s.ausgegeben) });
           for (const g of gs) tx.set(doc(db, GUT, g.code), { ...g, status: r.summe ? 'gesperrt' : 'eingeloest', bestellung: b.code });
           tx.set(doc(db, BES, b.code), b);
           // erscheint im Fahrgastzähler als Online-Reservierung und in der Kassenapp unter "Online-Bestellungen"
-          tx.set(doc(db, FZ, fahrtId(datum), 'reservierungen', b.code), {
-            name: `Online ${name} (${b.code.slice(0, 5)})`, anzahl: r.personen, ...split, art: 'online',
+          if (f.fz) tx.set(doc(db, FZ, f.fz, 'reservierungen', b.code), {
+            name: `${f.titel ? f.titel + ': ' : 'Online '}${name} (${b.code.slice(0, 5)})`, anzahl: r.personen, ...split, art: 'online',
             tickets: kasseTickets(r.zeilen), shopCode: b.code, erstellt: new Date() });
         });
         return b;
       },
       async ticket(d) { return holeBestellung(d.code); },
+      meineRechte: () => rechte(),
+      async gutscheinKaufen(d) {
+        pruefe(['einzel', 'familie'].includes(d.typ), 'Bitte die Gutscheinart wählen.');
+        const anzahl = ganz(d.anzahl, 10); pruefe(anzahl >= 1, 'Bitte die Anzahl wählen.');
+        const vor = K.namensteil(d.vorname, 'den Vornamen'), nach = K.namensteil(d.nachname, 'den Nachnamen'), email = K.mail(d.email);
+        pruefe(d.zustimmung === true, 'Bitte AGB und Datenschutzhinweise bestätigen.');
+        const einzel = K.gutscheinPreis(await einstellungen(), d.typ);
+        const k = { id: K.zufall(12), typ: d.typ, anzahl, einzel, summe: einzel * anzahl, name: vor + ' ' + nach, email, status: 'offen',
+          codes: Array.from({ length: anzahl }, () => K.zufall(10)), erstellt: new Date().toISOString() };
+        for (const c of k.codes) await setDoc(doc(db, GUT, c), { code: c, typ: d.typ, status: 'gesperrt', kauf: k.id });
+        await setDoc(doc(db, GKAUF, k.id), k);
+        return k;
+      },
+      async gutscheinKauf(d) {
+        const k = await lese(GKAUF, text(d.id, 20).toUpperCase() || '-');
+        pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+        return k.status === 'bezahlt' ? k : { ...k, codes: [] };
+      },
       async gruppeAnfragen(d) {
-        const g = { id: K.zufall(10), datum: text(d.datum, 10), name: text(d.name, 80), email: K.mail(d.email),
+        const g = { id: K.zufall(10), datum: text(d.datum, 30), name: text(d.name, 80), email: K.mail(d.email),
           erwachsene: ganz(d.erwachsene, 200), kinder: ganz(d.kinder, 200), nachricht: text(d.nachricht, 500), status: 'angefragt' };
         pruefe(g.name, 'Bitte den Namen angeben.');
         pruefe(d.zustimmung === true, 'Bitte die Datenschutzhinweise bestätigen.');
         pruefe(g.erwachsene + g.kinder >= 2, 'Bitte die Gruppengröße angeben.');
         const f = await fahrtag(g.datum || '-');
-        pruefe(f && f.aktiv, 'Dieser Fahrtag ist nicht buchbar.');
+        pruefe(f && f.aktiv && f.art !== 'sonder', 'Dieser Fahrtag ist nicht buchbar.');
+        g.fahrt = f.id;
         await setDoc(doc(db, GRP, g.id), g);
         return { id: g.id };
       }
@@ -13039,6 +13152,24 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         await setDoc(doc(db, BES, b.code), b);
         return { ...b, neu: true };
       },
+      async gutscheinBezahlt(d) {
+        const k = await lese(GKAUF, text(d.id, 20).toUpperCase() || '-');
+        pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+        if (k.status !== 'offen') return { ...k, neu: false };
+        k.status = 'bezahlt';
+        for (const c of k.codes) await setDoc(doc(db, GUT, c), { code: c, typ: k.typ, status: 'frei', kauf: k.id });
+        await setDoc(doc(db, GKAUF, k.id), k);
+        const art = k.typ === 'familie' ? 'Familien-Gutschein' : 'Einzelperson-Gutschein';
+        await setDoc(doc(db, MAIL, K.zufall(10)), { an: k.email, kauf: k.id, zeit: new Date().toISOString(), betreff: `Ihre Kuckucksbähnel-Gutscheine (${k.anzahl} × ${art})`,
+          text: `Guten Tag ${k.name},\n\nvielen Dank für Ihren Einkauf. Ihre Gutscheincodes (je einmal einlösbar bei der Online-Buchung):\n\n${k.codes.join('\n')}\n\nViel Freude auf dem Kuckucksbähnel!` });
+        return { ...k, neu: true };
+      },
+      async gutscheinVerfallen(d) {
+        const k = await lese(GKAUF, text(d.id, 20).toUpperCase() || '-');
+        pruefe(k, 'Gutschein-Bestellung nicht gefunden.');
+        if (k.status === 'offen') { k.status = 'verfallen'; for (const c of k.codes) await setDoc(doc(db, GUT, c), { code: c, typ: k.typ, status: 'ungueltig', kauf: k.id }); await setDoc(doc(db, GKAUF, k.id), k); }
+        return k;
+      },
       async verfallen(d) {
         const b = await holeBestellung(d.code);
         if (b.status === 'offen') await freigeben(b, 'verfallen');
@@ -13050,7 +13181,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       async uebersicht() {
         const sort = (l, k) => l.sort((a, b) => String(a[k]).localeCompare(String(b[k])));
         return { einstellungen: await einstellungen(), fahrtage: await alleFahrtage(),
-          bestellungen: sort(await liste(BES), 'datum'), gruppen: sort(await liste(GRP), 'datum'), gutscheine: sort(await liste(GUT), 'code') };
+          bestellungen: sort(await liste(BES), 'datum'), gruppen: sort(await liste(GRP), 'datum'), gutscheine: sort(await liste(GUT), 'code'),
+          mails: (await liste(MAIL)).sort((a, b) => b.zeit.localeCompare(a.zeit)) };
       },
       // Scanner: Ticket einlösen UND in die Kassenapp der scannenden Person legen
       async ausgeben(d) {
@@ -13061,11 +13193,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         pruefe(uid(), 'Bitte zuerst anmelden.');
         b.status = 'ausgegeben'; b.ausgegebenAm = new Date().toISOString();
         await runTransaction(db, async tx => {
-          const s = await zaehler(tx, b.datum);
-          tx.set(doc(db, FT, b.datum), { ...s, reserviert: n0(s.reserviert) - b.personen, ausgegeben: n0(s.ausgegeben) + b.personen });
+          const id = b.fahrt || b.datum, s = await zaehler(tx, id);
+          tx.set(doc(db, FT, id), { ...s, reserviert: n0(s.reserviert) - b.personen, ausgegeben: n0(s.ausgegeben) + b.personen });
           tx.set(doc(db, BES, b.code), b);
           tx.set(doc(db, SCAN, uid(), 'eintraege', b.code), {
-            code: b.code, name: b.name, fahrtId: fahrtId(b.datum), reservierungId: b.code, datum: b.datum,
+            code: b.code, name: b.name, fahrtId: b.fz || fahrtId(b.datum), reservierungId: b.code, datum: b.datum,
             personen: b.personen, tickets: kasseTickets(b.zeilen), ...aufteilung(b.zeilen), status: 'neu', zeit: new Date() });
         });
         return b;
@@ -13076,16 +13208,29 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         await freigeben(b, 'storniert');
         return b;
       },
-      // Fahrten legt der Fahrgastzähler an; hier nur Abfahrt, Online-Kontingent und Buchbarkeit
+      // Regelfahrten (D3) legt der Fahrgastzähler an; Sonderfahrten (nur online) legt der Shop an. "aktiv" = im Shop sichtbar.
       async fahrtag(d) {
         pruefe(/^\d{4}-\d{2}-\d{2}$/.test(d.datum), 'Datum fehlt.');
-        const fz = await lese(FZ, fahrtId(d.datum));
-        pruefe(fz, 'Für diesen Tag gibt es noch keine D3-Übungsfahrt. Bitte zuerst im Fahrgastzähler (Schulung) die Fahrt anlegen.');
-        const alt = (await lese(FT, d.datum)) || {};
-        const f = { ...alt, datum: d.datum, abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 500), aktiv: !!d.aktiv,
+        const sonder = d.art === 'sonder', id = sonder ? (text(d.id, 30) || d.datum + '_' + K.zufall(4)) : d.datum;
+        if (!sonder) pruefe(await lese(FZ, fahrtId(d.datum)), 'Für diesen Tag gibt es noch keine D3-Übungsfahrt. Bitte zuerst im Fahrgastzähler (Schulung) die Fahrt anlegen.');
+        const alt = (await lese(FT, id)) || {};
+        const f = { ...alt, id, datum: d.datum, art: sonder ? 'sonder' : 'regel', abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 2000), aktiv: !!d.aktiv,
           reserviert: n0(alt.reserviert), ausgegeben: n0(alt.ausgegeben) };
         pruefe(f.abfahrt, 'Abfahrtszeit fehlt.');
-        await setDoc(doc(db, FT, d.datum), f);
+        if (sonder) {
+          f.titel = text(d.titel, 60); f.beschreibung = text(d.beschreibung, 400);
+          pruefe(f.titel, 'Bitte einen Titel angeben (z. B. Weinzug).');
+          f.preise = {}; for (const a of K.ARTEN) f.preise[a.id] = ganz(d.preise?.[a.id], 100000);
+          pruefe(Object.values(f.preise).some(p => p > 0), 'Bitte mindestens einen Preis (in Cent) eintragen. 0 = Kartenart nicht anbieten.');
+        }
+        await setDoc(doc(db, FT, id), f);
+        return f;
+      },
+      async fahrtSichtbar(d) {
+        const f = await lese(FT, text(d.id, 30) || '-') || (await fahrtag(text(d.id, 30)) && { id: d.id, datum: d.id });
+        pruefe(f, 'Fahrt nicht gefunden.');
+        const alt = (await lese(FT, d.id)) || {};
+        await setDoc(doc(db, FT, d.id), { ...alt, id: d.id, datum: alt.datum || d.id, aktiv: !!d.aktiv, reserviert: n0(alt.reserviert), ausgegeben: n0(alt.ausgegeben) });
         return f;
       },
       async preise(d) {
@@ -13122,6 +13267,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (rolle === 'zahlung') gruppen.push(zahlung);
       const g = gruppen.find(x => Object.hasOwn(x, aktion));
       pruefe(g, 'Keine Berechtigung oder unbekannte Aktion.');
+      if (g === personal) {
+        const r = await rechte();
+        pruefe(aktion === 'ausgeben' ? r.scanner : r.manager,
+          aktion === 'ausgeben' ? 'Zum Scannen ist ein freigeschaltetes Konto der Kassen-/Fahrgastzähler-Apps nötig.' : 'Dafür ist ein Konto mit Freigabe für das Buchungsmanagement nötig.');
+      }
       return g[aktion](daten || {});
     };
   }
@@ -13163,7 +13313,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     };
     api = async (aktion, daten) => {
       await angemeldet(); const { aufrufen } = await bereit;
-      return aufrufen(aktion, daten, ['bezahlt', 'verfallen'].includes(aktion) ? 'zahlung' : document.body.dataset.personal ? 'personal' : 'gast');
+      return aufrufen(aktion, daten, ['bezahlt', 'verfallen', 'gutscheinBezahlt', 'gutscheinVerfallen'].includes(aktion) ? 'zahlung' : document.body.dataset.personal ? 'personal' : 'gast');
     };
     document.addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('afterbegin',
       '<div class="demo">SCHULUNG – verbunden mit Fahrgastzähler &amp; Kassenapp (Übungsdaten), Zahlung wird simuliert</div>'));
@@ -13194,7 +13344,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       return erg;
     } };
     api = (aktion, daten) => Dienst.aufrufen(speicher, aktion, daten,
-      ['bezahlt', 'verfallen'].includes(aktion) ? 'zahlung' : document.body.dataset.personal ? 'personal' : 'gast');
+      ['bezahlt', 'verfallen', 'gutscheinBezahlt', 'gutscheinVerfallen'].includes(aktion) ? 'zahlung' : document.body.dataset.personal ? 'personal' : 'gast');
     document.addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('afterbegin',
       '<div class="demo">DEMO – keine echten Buchungen, keine Zahlung</div>'));
     anmelden = async () => {};
@@ -13223,9 +13373,12 @@ const meldung = (t, gut) => $('#meldung').innerHTML = t ? `<div class="meldung $
 const stoppe = () => { kamera?.getTracks().forEach(t => t.stop()); kamera = null; };
 const karten = b => b.zeilen.map(z => `<div class="zeile"><b>${z.anzahl} × ${esc(z.name)}</b></div>`).join('');
 
+let rechte = { scanner: true, manager: true };
 async function lade() {
-  daten = await api('uebersicht');
-  $('#nav').hidden = false;
+  rechte = await api('meineRechte');
+  if (!rechte.scanner) { $('#nav').hidden = true; inhalt.innerHTML = ''; return meldung('Dieses Konto ist nicht freigeschaltet. Bitte mit einem freigeschalteten Konto der Kassen-/Fahrgastzähler-Apps anmelden.'); }
+  if (rechte.manager) daten = await api('uebersicht'); else { daten = {}; reiter = 'Einlösen'; }
+  $('#nav').hidden = !rechte.manager; // Scanner-Konten sehen nur "Einlösen"
   $('#nav').innerHTML = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'].map(r => `<button class="${r === reiter ? 'an' : ''}" data-r="${r}">${r}</button>`).join('');
   zeige();
 }
@@ -13269,14 +13422,26 @@ function zeige() {
     inhalt.innerHTML = d.bestellungen.map(b => `<div class="box"><b>${esc(b.name)}</b> · ${tag(b.datum)} · ${b.personen} P. · ${eur(b.summe)}<br><span class="klein">${esc(b.code)} · ${esc(b.email)} · ${esc(b.status)}</span>${['offen', 'bezahlt'].includes(b.status) ? `<br><button class="rot" data-storno="${esc(b.code)}">Stornieren</button>` : ''}</div>`).join('') || '<section>Noch keine Bestellungen.</section>';
     inhalt.onclick = e => { const c = e.target.dataset.storno; if (c && confirm('Bestellung stornieren? Die Erstattung muss zusätzlich in Stripe ausgelöst werden.')) tun('stornieren', { code: c }, 'Storniert. Bitte ggf. in Stripe erstatten.'); };
   } else if (reiter === 'Fahrtage') {
-    inhalt.innerHTML = d.fahrtage.map(f => `<div class="box"><b>${tag(f.datum)}</b>, ${esc(f.abfahrt)} Uhr ${f.aktiv ? '' : '(nicht buchbar)'}<br>Kontingent ${f.kontingent} · <b>reserviert ${f.reserviert}</b> · <b>besetzt ${f.ausgegeben}</b> · frei ${Kern.frei(f)}</div>`).join('') +
-      `<section><h2>Fahrtag anlegen oder ändern</h2><form id="ft"><label>Datum</label><input type="date" name="datum" required><label>Abfahrt Neustadt (D3)</label><input type="time" name="abfahrt" required><label>Online-Kontingent (Plätze)</label><input type="number" name="kontingent" min="0" value="40" required><label><input type="checkbox" name="aktiv" checked>online buchbar</label><button>Speichern</button></form></section>`;
-    $('#ft').onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); x.aktiv = !!x.aktiv; tun('fahrtag', x); };
+    const liste = d.fahrtage.slice().sort((a, b) => (a.datum + a.abfahrt).localeCompare(b.datum + b.abfahrt));
+    inhalt.innerHTML = liste.map(f => `<div class="box"><b>${tag(f.datum)}</b>, ${esc(f.abfahrt)} Uhr ${f.art === 'sonder' ? `· <span class="chip sonder">${esc(f.titel)}</span> nur online` : '· Regelfahrt D3'}<br>${f.aktiv ? '<span class="chip">im Shop sichtbar</span>' : '<span class="chip x">im Shop ausgeblendet</span>'}<br>Kontingent ${f.kontingent} · <b>reserviert ${f.reserviert}</b> · <b>besetzt ${f.ausgegeben}</b> · frei ${f.frei ?? Kern.frei(f)}<br><button class="zweit" data-sicht="${esc(f.id || f.datum)}" data-an="${f.aktiv ? '' : '1'}">${f.aktiv ? 'Im Shop ausblenden' : 'Im Shop anzeigen'}</button> <button class="zweit" data-edit="${esc(f.id || f.datum)}">Bearbeiten</button></div>`).join('') +
+      `<section><h2 id="ftkopf">Fahrt anlegen</h2><form id="ft"><input type="hidden" name="id"><label>Art</label><select name="art"><option value="regel">Regelfahrt D3 (mit Karten am Schalter)</option><option value="sonder">Sonderfahrt, z. B. Weinzug (nur online buchbar)</option></select>
+      <div id="sonderfelder" hidden><label>Titel</label><input name="titel" maxlength="60" placeholder="z. B. Weinzug"><label>Beschreibung (im Shop sichtbar)</label><textarea name="beschreibung" maxlength="400" rows="3"></textarea>
+      <label>Online-Preise in Cent (0 = Kartenart nicht anbieten)</label>${Kern.ARTEN.map(a => `<div style="display:flex;gap:8px;align-items:center"><span style="flex:1" class="klein">${a.name}</span><input type="number" name="p_${a.id}" min="0" value="0" style="width:110px"></div>`).join('')}</div>
+      <label>Datum</label><input type="date" name="datum" required><label>Abfahrt Neustadt</label><input type="time" name="abfahrt" required><label>Online-Kontingent (Plätze)</label><input type="number" name="kontingent" min="0" value="40" required><label><input type="checkbox" name="aktiv" checked>im Shop anzeigen / online buchbar</label><button>Speichern</button></form></section>`;
+    const ft = $('#ft'), umschalten = () => { $('#sonderfelder').hidden = ft.art.value !== 'sonder'; ft.datum.readOnly = !!ft.id.value; };
+    ft.art.onchange = umschalten; umschalten();
+    ft.onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(ft)); x.aktiv = !!x.aktiv; if (x.id) x.art = ft.dataset.art; x.preise = {}; for (const a of Kern.ARTEN) x.preise[a.id] = x['p_' + a.id]; tun('fahrtag', x); };
+    inhalt.onclick = e => { const t = e.target;
+      if (t.dataset.sicht) tun('fahrtSichtbar', { id: t.dataset.sicht, aktiv: !!t.dataset.an }, t.dataset.an ? 'Fahrt wird im Shop angezeigt.' : 'Fahrt ist im Shop ausgeblendet.');
+      if (t.dataset.edit) { const f = liste.find(x => (x.id || x.datum) === t.dataset.edit); ft.id.value = f.id || f.datum; ft.art.value = ft.dataset.art = f.art === 'sonder' ? 'sonder' : 'regel';
+        for (const k of ['titel', 'beschreibung', 'datum', 'abfahrt', 'kontingent']) if (ft[k] && f[k] !== undefined) ft[k].value = f[k];
+        for (const a of Kern.ARTEN) ft['p_' + a.id].value = (f.preise || {})[a.id] || 0; ft.aktiv.checked = f.aktiv; umschalten(); $('#ftkopf').textContent = 'Fahrt ändern'; ft.scrollIntoView({ behavior: 'smooth' }); } };
   } else if (reiter === 'Gruppen') {
     inhalt.innerHTML = d.gruppen.map(g => `<div class="box"><b>${esc(g.name)}</b> · ${tag(g.datum)} · ${g.erwachsene} Erw. + ${g.kinder} Kinder<br><span class="klein">${esc(g.email)} · ${esc(g.status)}</span><br>${esc(g.nachricht)}${g.status === 'angefragt' ? `<br><button data-id="${esc(g.id)}" data-ja="1">Bestätigen</button><button class="zweit" data-id="${esc(g.id)}">Ablehnen</button>` : ''}</div>`).join('') || '<section>Keine Anfragen.</section>';
     inhalt.onclick = e => { const id = e.target.dataset.id; if (id) tun('gruppeEntscheiden', { id, ja: !!e.target.dataset.ja }, 'Gespeichert (Gruppen zählen nicht zum Online-Kontingent) – bitte der Gruppe noch per E-Mail antworten.'); };
   } else if (reiter === 'Gutscheine') {
-    inhalt.innerHTML = `<section><button data-neu="einzel">Neuer Einzelperson-Gutschein</button><button data-neu="familie">Neuer Familien-Gutschein</button></section>` + d.gutscheine.map(g => `<div class="zeile"><code>${esc(g.code)}</code><span>${g.typ === 'familie' ? 'Familie' : 'Einzelperson'} · ${esc(g.status)}</span></div>`).join('');
+    inhalt.innerHTML = `<section><button data-neu="einzel">Neuer Einzelperson-Gutschein</button><button data-neu="familie">Neuer Familien-Gutschein</button></section>` + d.gutscheine.map(g => `<div class="zeile"><code>${esc(g.code)}</code><span>${g.typ === 'familie' ? 'Familie' : 'Einzelperson'} · ${esc(g.status)}${g.kauf ? ' · online gekauft' : ''}</span></div>`).join('') +
+      `<section><h2>Versendete E-Mails ${App.DEMO ? '(Demo-Postausgang)' : ''}</h2>${(d.mails || []).map(m => `<div class="box"><b>${esc(m.betreff)}</b><br><span class="klein">an ${esc(m.an)}</span><pre style="white-space:pre-wrap;font:inherit;margin:6px 0 0">${esc(m.text)}</pre></div>`).join('') || '<span class="klein">Noch keine.</span>'}</section>`;
     inhalt.onclick = e => { const typ = e.target.dataset.neu; if (typ) tun('gutscheinNeu', { typ }, 'Gutschein angelegt.'); };
   } else {
     const e = d.einstellungen;
@@ -13287,7 +13452,7 @@ function zeige() {
 document.addEventListener('keydown', async e => {
   if (!daten || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,textarea,select')) return;
   const R = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'], n = +e.key;
-  if (n >= 1 && n <= 6) { reiter = R[n - 1]; meldung(''); lade(); }
+  if (n >= 1 && n <= 6 && rechte.manager) { reiter = R[n - 1]; meldung(''); lade(); }
   else if (e.key === 's' && reiter === 'Einlösen') scannen();
   else if (e.key === '/') { e.preventDefault(); if (reiter !== 'Einlösen') { reiter = 'Einlösen'; await lade(); } $('[name=code]').focus(); }
   else if (e.key === 'a' && $('#aus')) $('#aus').click();
@@ -13307,20 +13472,30 @@ async function shop() {
   if (!angebot.fahrtage.length) { inhalt.innerHTML = '<section>Zurzeit sind keine Fahrtage online buchbar.</section>'; return; }
   const e = angebot.einstellungen;
   inhalt.innerHTML = `<div class="raster"><form id="f"><div>
-  <section><div class="schritt"><span>1</span><h2>Fahrtag wählen</h2></div><div class="tage">${angebot.fahrtage.map((f, i) => `<div class="tag"><input type="radio" name="datum" id="d${i}" value="${f.datum}" ${f.frei ? '' : 'disabled'}><label for="d${i}"><b>${tag(f.datum)}</b>ab ${esc(f.abfahrt)} Uhr<br><small>${f.frei ? (f.frei < 10 ? 'nur noch ' + f.frei + ' Plätze' : 'Plätze frei') : 'ausgebucht'}</small></label></div>`).join('')}</div></section>
-  <section><div class="schritt"><span>2</span><h2>Fahrkarten</h2></div>${['Einfache Fahrt', 'Hin- und Rückfahrt', 'Familienkarten'].map(g => `<h3 class="gruppe">${g}</h3>` + Kern.ARTEN.filter(a => a.gruppe === g).map((a, i) => `<div class="art"><div><b>${a.kurz}</b><div class="zusatz">${a.familie ? '2 Erwachsene + <select name="kinder_' + a.id + '" aria-label="Kinder"><option value="2">bis 2 Kinder</option><option value="3">3 Kinder</option></select>' : 'pro Person'}</div></div><div style="display:flex;align-items:center;gap:14px"><span class="preis">${eur(Kern.onlinePreis(e, a.id))}</span><div class="stepper"><button type="button" data-s="-1" data-f="${a.id}" aria-label="${a.name} weniger">−</button><input type="number" min="0" max="15" value="0" name="${a.id}" aria-label="${a.name}"><button type="button" data-s="1" data-f="${a.id}" aria-label="${a.name} mehr">+</button></div></div></div>`).join('')).join('')}
+  <section><div class="schritt"><span>1</span><h2>Fahrt wählen</h2></div><div class="tage">${angebot.fahrtage.map((f, i) => `<div class="tag"><input type="radio" name="datum" id="d${i}" value="${f.id}" ${f.frei ? '' : 'disabled'}><label for="d${i}">${f.titel ? `<span class="chip sonder">${esc(f.titel)}</span>` : ''}<b>${tag(f.datum)}</b>ab ${esc(f.abfahrt)} Uhr<br>${f.nurOnline ? '<small>nur online buchbar</small><br>' : ''}<small>${f.frei ? (f.frei < 10 ? 'nur noch ' + f.frei + ' Plätze' : 'Plätze frei') : 'ausgebucht'}</small></label></div>`).join('')}</div><p id="fahrtinfo" class="klein" style="margin:10px 0 0"></p></section>
+  <section><div class="schritt"><span>2</span><h2>Fahrkarten</h2></div>${['Einfache Fahrt', 'Hin- und Rückfahrt', 'Familienkarten'].map(g => `<h3 class="gruppe">${g}</h3>` + Kern.ARTEN.filter(a => a.gruppe === g).map((a, i) => `<div class="art" data-art="${a.id}"><div><b>${a.kurz}</b><div class="zusatz">${a.familie ? '2 Erwachsene + <select name="kinder_' + a.id + '" aria-label="Kinder"><option value="2">bis 2 Kinder</option><option value="3">3 Kinder</option></select>' : 'pro Person'}</div></div><div style="display:flex;align-items:center;gap:14px"><span class="preis" data-preis="${a.id}">${eur(Kern.onlinePreis(e, a.id))}</span><div class="stepper"><button type="button" data-s="-1" data-f="${a.id}" aria-label="${a.name} weniger">−</button><input type="number" min="0" max="15" value="0" name="${a.id}" aria-label="${a.name}"><button type="button" data-s="1" data-f="${a.id}" aria-label="${a.name} mehr">+</button></div></div></div>`).join('')).join('')}
   <p class="klein nichtdrucken" style="margin:10px 0 0">Tastatur: <kbd>1</kbd>–<kbd>6</kbd> Karte hinzufügen · <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>6</kbd> entfernen</p>
-  <label>Gutscheincode (mehrere mit Komma trennen)</label><input name="gutscheine" autocomplete="off" placeholder="optional"></section>
+  <div id="gutscheinfeld"><label>Gutscheincode (mehrere mit Komma trennen)</label><input name="gutscheine" autocomplete="off" placeholder="optional"></div></section>
   <section id="angaben"><div class="schritt"><span>3</span><h2>Ihre Angaben</h2></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Vorname</label><input name="vorname" required maxlength="40" autocomplete="given-name"></div><div><label>Nachname</label><input name="nachname" required maxlength="40" autocomplete="family-name"></div></div><label>E-Mail-Adresse</label><input name="email" type="email" required autocomplete="email"><div class="klein" style="margin-top:4px">Ihr Ticket wird Ihnen hier angezeigt und per E-Mail geschickt.</div>
   <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich akzeptiere die <a href="#" data-recht="agb">AGB</a> und habe die <a href="#" data-recht="datenschutz">Datenschutzhinweise</a> gelesen.</span></label></section></div>
   <aside class="seite"><section class="sum"><h2>Ihre Bestellung</h2><div id="zeilen"></div><div class="ges"><span>Gesamt</span><span id="summe">0,00 €</span></div><div id="meldung"></div><button class="gross" id="kaufen">Zahlungspflichtig bestellen</button><p class="klein" style="margin:10px 0 0;text-align:center">Kein Konto nötig · Ticket sofort nach Zahlung</p></section></aside></form></div>
-  <section><div class="schritt"><span>✉</span><h2>Gruppe ab 16 Personen? Anfrage stellen</h2></div><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.map(f => `<option value="${f.datum}">${tag(f.datum)}</option>`).join('')}</select>
+  <section id="gutscheinkauf"><div class="schritt"><span>🎁</span><h2>Gutschein verschenken</h2></div><form id="gk">
+  <p class="klein" style="margin:0 0 6px">Ein Gutschein gilt für eine Fahrkarte „Hin- und Rückfahrt“ bei der Online-Buchung. Die Codes erhalten Sie nach der Zahlung sofort hier und per E-Mail.</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Art</label><select name="typ"><option value="einzel">Einzelperson · ${eur(Kern.gutscheinPreis(e, 'einzel'))}</option><option value="familie">Familie · ${eur(Kern.gutscheinPreis(e, 'familie'))}</option></select></div><div><label>Anzahl</label><input type="number" name="anzahl" min="1" max="10" value="1"></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Vorname</label><input name="vorname" required maxlength="40" autocomplete="given-name"></div><div><label>Nachname</label><input name="nachname" required maxlength="40" autocomplete="family-name"></div></div>
+  <label>E-Mail-Adresse (hierhin gehen die Codes)</label><input type="email" name="email" required autocomplete="email">
+  <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich akzeptiere die <a href="#" data-recht="agb">AGB</a> und habe die <a href="#" data-recht="datenschutz">Datenschutzhinweise</a> gelesen.</span></label>
+  <div id="gkm"></div><button class="zweit" id="gkb">Gutschein kaufen: <span id="gksumme"></span></button></form></section>
+  <section><div class="schritt"><span>✉</span><h2>Gruppe ab 16 Personen? Anfrage stellen</h2></div><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.filter(f => !f.nurOnline).map(f => `<option value="${f.id}">${tag(f.datum)}</option>`).join('')}</select>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Erwachsene</label><input type="number" name="erwachsene" min="0" value="0"></div><div><label>Kinder</label><input type="number" name="kinder" min="0" value="0"></div></div>
   <label>Name / Verein</label><input name="name" required><label>E-Mail-Adresse</label><input type="email" name="email" required><label>Nachricht</label><textarea name="nachricht" maxlength="500" rows="3"></textarea>
   <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich habe die <a href="#" data-recht="datenschutz">Datenschutzhinweise</a> gelesen.</span></label>
   <div id="gm"></div><button class="zweit">Unverbindlich anfragen</button></form></section>
   <div class="leiste"><div><span class="klein">Gesamt</span><br><b id="summe2">0,00 €</b></div><button type="button" id="weiter">Weiter zu Ihren Angaben</button></div>`;
   $('[name=datum]:not(:disabled)').checked = true;
+  const gk = $('#gk'), gksumme = () => { $('#gksumme').textContent = eur(Kern.gutscheinPreis(e, gk.typ.value) * (+gk.anzahl.value || 0)); };
+  gk.oninput = gksumme; gksumme(); gk.onsubmit = gutscheinKaufen;
+  document.querySelectorAll('[name=datum]').forEach(r => r.onchange = fahrtWechsel); fahrtWechsel();
   document.querySelectorAll('[data-s]').forEach(k => k.onclick = () => { const i = $(`input[name=${k.dataset.f}]`); i.value = Math.max(0, Math.min(15, +i.value + +k.dataset.s)); i.dispatchEvent(new Event('input', { bubbles: true })); });
   for (const n of ['vorname', 'nachname']) { const i = $(`[name=${n}]`); const m = document.createElement('div'); m.className = 'fehlertext'; i.after(m);
     i.oninput = () => { try { Kern.namensteil(i.value, n === 'vorname' ? 'den Vornamen' : 'den Nachnamen'); i.setCustomValidity(''); i.classList.remove('ungueltig'); m.textContent = ''; } catch (x) { i.setCustomValidity(x.message); } };
@@ -13337,10 +13512,37 @@ async function shop() {
     catch (x) { $('#gm').innerHTML = `<div class="meldung">${esc(x.message)}</div>`; }
   };
 }
+const aktFahrt = () => { const r = $('[name=datum]:checked'); return r && angebot.fahrtage.find(f => f.id === r.value); };
+const effPreise = () => Kern.preiseFuer(angebot.einstellungen, aktFahrt());
+// Preise, Kartenarten und Gutscheinfeld passend zur gewählten Fahrt (Sonderfahrten haben eigene Preise)
+function fahrtWechsel() {
+  const f = aktFahrt(), p = effPreise();
+  for (const a of Kern.ARTEN) { const z = $(`[data-art=${a.id}]`), ok = !(f && f.art === 'sonder') || p.preise[a.id] > 0;
+    z.hidden = !ok; if (!ok) $(`input[name=${a.id}]`).value = 0; $(`[data-preis=${a.id}]`).textContent = eur(Kern.onlinePreis(p, a.id)); }
+  $('#gutscheinfeld').hidden = !!(f && f.art === 'sonder'); if (f && f.art === 'sonder') $('[name=gutscheine]').value = '';
+  $('#fahrtinfo').textContent = f ? [f.beschreibung, f.nurOnline ? 'Diese Fahrt ist nur online buchbar – es gibt keine Karten am Schalter.' : ''].filter(Boolean).join(' ') : '';
+  rechnen();
+}
+async function gutscheinKaufen(ev) {
+  ev.preventDefault(); const d = Object.fromEntries(new FormData(ev.target)); d.zustimmung = !!d.zustimmung; const m = $('#gkm'); m.innerHTML = '';
+  try {
+    const k = await api('gutscheinKaufen', d);
+    inhalt.innerHTML = `<section style="max-width:460px;margin:30px auto;text-align:center"><h2>Bezahlen (simuliert)</h2><p style="font:700 2rem Georgia,serif;margin:6px 0">${eur(k.summe)}</p><p class="klein">${k.anzahl} × ${k.typ === 'familie' ? 'Familien' : 'Einzelperson'}-Gutschein. Im Echtbetrieb sehen Sie hier die sichere Zahlungsseite.</p><button id="ja" class="gross">Zahlung erfolgreich (Demo)</button><button id="nein" class="zweit">Abbrechen</button></section>`;
+    $('#ja').onclick = async () => { await api('gutscheinBezahlt', { id: k.id }); location.search = '?gutschein=' + k.id; };
+    $('#nein').onclick = async () => { await api('gutscheinVerfallen', { id: k.id }); shop(); };
+  } catch (x) { m.innerHTML = `<div class="meldung">${esc(x.message)}</div>`; }
+}
+async function gutschein(id) {
+  const k = await api('gutscheinKauf', { id });
+  inhalt.innerHTML = `<div class="ticket"><div class="kopf"><small>Gutschein</small><h2>Kuckucksbähnel ab Neustadt</h2></div><div class="rumpf">
+  ${k.status === 'bezahlt' ? `<p style="margin:0 0 10px"><span class="chip">Bezahlt</span></p><p class="klein">${k.anzahl} × ${k.typ === 'familie' ? 'Familien' : 'Einzelperson'}-Gutschein · einlösbar bei der Online-Buchung für „Hin- und Rückfahrt“. Die Codes wurden an ${esc(k.email)} gesendet.</p>
+  ${k.codes.map(c => `<div class="z"><span class="klein">Code</span><b class="code" style="font-size:1.3rem">${esc(c)}</b></div>`).join('')}` : `<p><span class="chip x">Nicht bezahlt</span></p>`}</div></div>
+  <div class="aktionen nichtdrucken"><button onclick="print()">Drucken / als PDF speichern</button><button class="zweit" onclick="location.href=location.pathname">Zur Buchung</button></div>`;
+}
 const korb = d => Kern.ARTEN.map(a => ({ art: a.id, anzahl: d.get(a.id), kinder: d.get('kinder_' + a.id) }));
 function rechnen() {
   const fm = new FormData($('#f')); let r;
-  try { r = Kern.rechne(korb(fm), angebot.einstellungen); }
+  try { r = Kern.rechne(korb(fm), effPreise()); }
   catch (x) { r = null; var fehler = x.message.startsWith('Bitte mindestens') ? '' : x.message; }
   $('#zeilen').innerHTML = r ? r.zeilen.map(z => `<div class="z"><span>${z.anzahl} × ${esc(z.name)}</span><span>${eur(z.anzahl * z.einzel)}</span></div>`).join('') : `<div class="leer">${esc(fehler || 'Noch keine Fahrkarten gewählt.')}</div>`;
   const t = r ? eur(r.summe) : '0,00 €';
@@ -13366,13 +13568,13 @@ async function ticket(code) {
   const st = { offen: ['w', 'Zahlung wird bestätigt'], bezahlt: ['', 'Gültig'], ausgegeben: ['x', 'Bereits eingelöst'], storniert: ['x', 'Storniert'], verfallen: ['x', 'Nicht bezahlt'] }[b.status];
   inhalt.innerHTML = `<div class="ticket"><div class="kopf"><small>Online-Ticket</small><h2>Kuckucksbähnel ab Neustadt</h2></div>
   <div class="rumpf"><p style="margin:0 0 10px"><span class="chip ${st[0]}">${st[1]}</span></p>
-  <div class="z"><span class="klein">Fahrtag</span><b>${tag(b.datum)}</b></div><div class="z"><span class="klein">Abfahrt</span><b>${esc(b.abfahrt)} Uhr</b></div><div class="z"><span class="klein">Name</span><b>${esc(b.name)}</b></div>
+  ${b.titel ? `<div class="z"><span class="klein">Fahrt</span><b>${esc(b.titel)}</b></div>` : ''}<div class="z"><span class="klein">Fahrtag</span><b>${tag(b.datum)}</b></div><div class="z"><span class="klein">Abfahrt</span><b>${esc(b.abfahrt)} Uhr</b></div><div class="z"><span class="klein">Name</span><b>${esc(b.name)}</b></div>
   <div style="border-top:1px solid var(--linie);margin:10px 0">${b.zeilen.map(z => `<div class="z"><span>${z.anzahl} × ${esc(z.name)}</span></div>`).join('')}</div><div class="z"><span class="klein">Betrag</span><b>${eur(b.summe)}</b></div></div>
   <div class="abriss"></div><div class="stumpf">${b.status === 'bezahlt' ? `<img class="qr" alt="QR-Code" src="${App.qrBild(b.code)}">` : ''}<div class="code">${esc(b.code)}</div><p class="klein" style="margin:8px 0 0">Bitte vor Abfahrt am Schalter in Neustadt vorzeigen.<br>Dort erhalten Sie Ihre Fahrkarten.</p></div></div>
   <div class="aktionen nichtdrucken"><button onclick="print()">Drucken / als PDF speichern</button><button class="zweit" onclick="location.href=location.pathname">Neue Buchung</button></div>`;
 }
-const code = new URLSearchParams(location.search).get('ticket');
-(code ? ticket(code) : shop()).catch(x => inhalt.innerHTML = `<div class="meldung">${esc(x.message)}</div>`);
+const code = new URLSearchParams(location.search).get('ticket'), gcode = new URLSearchParams(location.search).get('gutschein');
+(code ? ticket(code) : gcode ? gutschein(gcode) : shop()).catch(x => inhalt.innerHTML = `<div class="meldung">${esc(x.message)}</div>`);
 
 }
 document.addEventListener('click', e => { const a = e.target.closest('[data-recht]'); if (!a) return; e.preventDefault(); const r = RECHT[a.dataset.recht], dl = document.getElementById('recht');

@@ -1,0 +1,18 @@
+{
+  "id": "./?schalter",
+  "name": "Buchungssystem · Kuckucksbähnel",
+  "short_name": "Buchung",
+  "description": "Internes Buchungsmanagement und Ticket-Scanner für das Kuckucksbähnel",
+  "lang": "de",
+  "start_url": "./?schalter",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#17402e",
+  "theme_color": "#17402e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
