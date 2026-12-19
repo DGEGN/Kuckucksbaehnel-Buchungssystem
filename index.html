@@ -13421,6 +13421,30 @@ async function lade() {
   $('#nav').innerHTML = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'].map(r => `<button class="${r === reiter ? 'an' : ''}" data-r="${r}">${r}</button>`).join('') + (rechte.manager ? '<button class="zweit" data-neu="1" title="Neu laden" aria-label="Neu laden">↻</button>' : '');
   zeige();
 }
+// Automatisch aktualisieren: alle 15 s und beim Zurückkehren zur Seite. Nichts wird überschrieben, solange du gerade etwas eingibst.
+function formularOffen() {
+  for (const el of inhalt.querySelectorAll('input, select, textarea')) {
+    if (el === document.activeElement && el.type !== 'checkbox') return true;
+    if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked !== el.defaultChecked) return true; }
+    else if (el.tagName === 'SELECT') { if ([...el.options].some(o => o.selected !== o.defaultSelected)) return true; }
+    else if (el.type !== 'submit' && el.value !== el.defaultValue) return true;
+  }
+  return false;
+}
+let aktualisiert = false;
+async function autoAktualisieren() {
+  if (aktualisiert || document.hidden || !rechte || !rechte.manager) return;
+  aktualisiert = true;
+  try {
+    const neu = await api('uebersicht');
+    daten = neu;
+    if (reiter !== 'Einlösen' && !formularOffen()) zeige();
+  } catch (x) { /* beim nächsten Mal wieder */ }
+  aktualisiert = false;
+}
+window.autoAktualisieren = autoAktualisieren;
+setInterval(autoAktualisieren, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoAktualisieren(); });
 // Reiterwechsel zeigt sofort die schon geladenen Daten; ↻ lädt neu
 $('#nav').onclick = e => {
   if (e.target.dataset.r) { reiter = e.target.dataset.r; meldung(''); [...$('#nav').children].forEach(b => b.classList.toggle('an', b.dataset.r === reiter)); if (daten) zeige(); else lade(); }
