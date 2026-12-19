@@ -12819,6 +12819,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const g = { id: K.zufall(10), datum: text(d.datum, 30), name: text(d.name, 80), email: K.mail(d.email),
         erwachsene: ganz(d.erwachsene, 200), kinder: ganz(d.kinder, 200), nachricht: text(d.nachricht, 500), status: 'angefragt' };
       pruefe(g.name, 'Bitte den Namen angeben.');
+      const zuege = [...new Set((Array.isArray(d.zuege) ? d.zuege : [d.zuege]).map(z => text(z, 3).toLowerCase()).filter(Boolean))];
+      pruefe(zuege.length > 0 && zuege.every(z => ['d3', 'd4', 'd5', 'd6'].includes(z)), 'Bitte angeben, mit welchen Zügen die Gruppe fahren möchte (D3, D4, D5, D6).');
+      g.zuege = zuege;
       pruefe(d.zustimmung === true, 'Bitte die Datenschutzhinweise bestätigen.');
       pruefe(g.erwachsene + g.kinder >= 2, 'Bitte die Gruppengröße angeben.');
       const f = await t.get('fahrtage', g.datum || '-');
@@ -12978,7 +12981,6 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   const fzId = f => f.art === 'sonder' ? `${f.datum}_sonderzug` : fahrtId(f.datum); // Sonderfahrt: Gegenstück im Fahrgastzähler ist der "Sonderzug", falls angelegt
   const n0 = x => Math.max(0, Number(x) || 0);
   // Standard-Anteil der Sitzplätze, der online verkauft werden darf (kann je Fahrtag im Schalter geändert werden)
-  const ONLINE_ANTEIL = 0.4;
 
   function erstelle(sdk, db, uid) {
     const { doc, collection, getDoc, getDocs, setDoc, deleteDoc, runTransaction } = sdk;
@@ -12987,9 +12989,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
     // Regelfahrten (D3) kommen aus dem Fahrgastzähler, Sonderfahrten legt der Shop selbst an (nur online buchbar)
     async function fahrtag(id) {
-      return fahrtagMit(id, (await lese(FT, id)) || {});
+      const [s, e] = await Promise.all([lese(FT, id), einstellungen()]);
+      return fahrtagMit(id, s || {}, e);
     }
-    async function fahrtagMit(id, s) {
+    async function fahrtagMit(id, s, e) {
       if (s.art === 'sonder') {
         const fz = await lese(FZ, fzId(s));
         const res = fz ? (await getDocs(collection(db, FZ, fzId(s), 'reservierungen'))).docs.map(d => d.data()).reduce((a, r) => a + n0(r.anzahl), 0) : 0;
@@ -13003,12 +13006,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const [fz, resSnap] = await Promise.all([lese(FZ, fahrtId(datum)), getDocs(collection(db, FZ, fahrtId(datum), 'reservierungen'))]);
       if (!fz) return null;
       const res = resSnap.docs.map(d => d.data());
-      return zusammen(fz, s, datum, res.reduce((a, r) => a + n0(r.anzahl), 0));
+      return zusammen(fz, s, datum, res.reduce((a, r) => a + n0(r.anzahl), 0), e);
     }
-    function zusammen(fz, s, datum, resGesamt) {
+    function zusammen(fz, s, datum, resGesamt, e) {
       const sitz = n0(fz.sitzplaetze);
       const gezaehlt = n0(fz.einzelperson) + n0(fz.erwachsene) + n0(fz.kinder) + n0(fz.familien) + n0(fz.gruppen);
-      const kontingent = s.kontingent ?? Math.floor(sitz * ONLINE_ANTEIL);
+      const kontingent = s.kontingent ?? n0(e.onlinePlaetze); // feste Platzzahl (kein Prozentwert)
       const f = { id: datum, art: 'regel', fz: fahrtId(datum), datum, abfahrt: s.abfahrt || '10:45', kontingent, reserviert: n0(s.reserviert), ausgegeben: n0(s.ausgegeben),
         aktiv: s.aktiv !== false, sitzplaetze: sitz, gezaehlt, reserviertGesamt: resGesamt };
       // Gruppen zählen nicht zum Online-Kontingent, belegen aber echte Plätze im Zug -> nur als Obergrenze berücksichtigt
@@ -13020,11 +13023,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       // nur kommende Fahrten laden (nicht das ganze Archiv) und alles gleichzeitig abfragen
       const t0 = heute();
       const fzQ = sdk.query && sdk.where ? sdk.query(collection(db, FZ), sdk.where('fahrtag', '>=', t0)) : collection(db, FZ);
-      const [fzSnap, ftSnap] = await Promise.all([getDocs(fzQ), getDocs(collection(db, FT))]);
+      const [fzSnap, ftSnap, e] = await Promise.all([getDocs(fzQ), getDocs(collection(db, FT)), einstellungen()]);
       const ft = Object.fromEntries(ftSnap.docs.map(d => d.data()).map(f => [f.id, f]));
       const regel = fzSnap.docs.map(d => d.data()).filter(f => f.zug === 'd3' && f.fahrtag >= t0).map(f => f.fahrtag);
       const sonder = Object.values(ft).filter(f => f.art === 'sonder' && f.datum >= t0).map(f => f.id);
-      const out = (await Promise.all([...regel.map(id => fahrtagMit(id, ft[id] || {})), ...sonder.map(id => fahrtagMit(id, ft[id]))])).filter(Boolean);
+      const out = (await Promise.all([...regel.map(id => fahrtagMit(id, ft[id] || {}, e)), ...sonder.map(id => fahrtagMit(id, ft[id], e))])).filter(Boolean);
       return out.sort((a, b) => (a.datum + a.abfahrt).localeCompare(b.datum + b.abfahrt));
     }
     // Rechte aus dem Benutzerprofil der anderen Apps: freigegeben = Scanner; buchungsmanagement (oder Admin) = alle Mitarbeiterfunktionen
@@ -13042,11 +13045,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const einstellungen = async () => {
       const [shop, kasse] = await Promise.all([lese(EIN, 'shop'), lese('einstellungen', 'preise-neustadt')]);
       const aufschlag = shop && Number.isInteger(shop.aufschlag) ? shop.aufschlag : K.STANDARD.aufschlag;
+      const onlinePlaetze = shop && Number.isInteger(shop.onlinePlaetze) ? shop.onlinePlaetze : 40; // feste Zahl Sitzplätze, die online verkauft werden
       if (kasse && Object.keys(KASSEN_KEY).some(a => n0(kasse[KASSEN_KEY[a]]) > 0)) {
         const preise = {}; for (const a of K.ARTEN) preise[a.id] = n0(kasse[KASSEN_KEY[a.id]]);
-        return { preise, aufschlag, quelle: 'kasse' };
+        return { preise, aufschlag, onlinePlaetze, quelle: 'kasse' };
       }
-      return { preise: K.STANDARD.preise, aufschlag, quelle: null };
+      return { preise: K.STANDARD.preise, aufschlag, onlinePlaetze, quelle: null };
     };
 
     async function holeBestellung(code) {
@@ -13153,6 +13157,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const g = { id: K.zufall(10), datum: text(d.datum, 30), name: text(d.name, 80), email: K.mail(d.email),
           erwachsene: ganz(d.erwachsene, 200), kinder: ganz(d.kinder, 200), nachricht: text(d.nachricht, 500), status: 'angefragt' };
         pruefe(g.name, 'Bitte den Namen angeben.');
+        const zuege = [...new Set((Array.isArray(d.zuege) ? d.zuege : [d.zuege]).map(z => text(z, 3).toLowerCase()).filter(Boolean))];
+        pruefe(zuege.length > 0 && zuege.every(z => ['d3', 'd4', 'd5', 'd6'].includes(z)), 'Bitte angeben, mit welchen Zügen die Gruppe fahren möchte (D3, D4, D5, D6).');
+        g.zuege = zuege;
         pruefe(d.zustimmung === true, 'Bitte die Datenschutzhinweise bestätigen.');
         pruefe(g.erwachsene + g.kinder >= 2, 'Bitte die Gruppengröße angeben.');
         const f = await fahrtag(g.datum || '-');
@@ -13243,6 +13250,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const alt = (await lese(FT, id)) || {};
         const f = { ...alt, id, datum: d.datum, art: sonder ? 'sonder' : 'regel', abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 2000), aktiv: !!d.aktiv,
           reserviert: n0(alt.reserviert), ausgegeben: n0(alt.ausgegeben) };
+        if (!sonder && (d.kontingent === '' || d.kontingent == null)) delete f.kontingent; // leer = Standard (feste Online-Plätze aus den Einstellungen)
         pruefe(f.abfahrt, 'Abfahrtszeit fehlt.');
         if (sonder) {
           f.titel = text(d.titel, 60); f.beschreibung = text(d.beschreibung, 400);
@@ -13260,9 +13268,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         await setDoc(doc(db, FT, d.id), { ...alt, id: d.id, datum: alt.datum || d.id, aktiv: !!d.aktiv, reserviert: n0(alt.reserviert), ausgegeben: n0(alt.ausgegeben) });
         return f;
       },
-      // Preise gehören der Kassenapp: hier wird nur der Online-Aufschlag gespeichert
+      // Preise gehören der Kassenapp: hier werden nur der Online-Aufschlag und die feste Zahl Online-Plätze gespeichert
       async preise(d) {
-        await setDoc(doc(db, EIN, 'shop'), { aufschlag: ganz(d.aufschlag, 50) });
+        const alt = await einstellungen();
+        await setDoc(doc(db, EIN, 'shop'), { aufschlag: ganz(d.aufschlag, 50), onlinePlaetze: d.onlinePlaetze === undefined || d.onlinePlaetze === '' ? alt.onlinePlaetze : ganz(d.onlinePlaetze, 2000) });
         return await einstellungen();
       },
       async gutscheinNeu(d) {
@@ -13276,10 +13285,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const g = await lese(GRP, d.id);
         pruefe(g && g.status === 'angefragt', 'Anfrage ist schon bearbeitet.');
         if (d.ja) {
-          const fz = await lese(FZ, fahrtId(g.datum));
-          pruefe(fz, 'Für diesen Tag gibt es keine D3-Übungsfahrt mehr.');
-          await setDoc(doc(db, FZ, fahrtId(g.datum), 'reservierungen', 'grp_' + g.id), {
-            name: g.name, anzahl: g.erwachsene + g.kinder, erwachsene: g.erwachsene, kinder: g.kinder, art: 'gruppe', shopGruppe: g.id, erstellt: new Date() });
+          // Die Gruppe wird in jedem gewünschten Zug (D3–D6) im Fahrgastzähler eingetragen. Alle Züge müssen dort angelegt sein.
+          const zuege = g.zuege && g.zuege.length ? g.zuege : ['d3'];
+          const da = await Promise.all(zuege.map(z => lese(FZ, `${g.datum}_${z}`)));
+          const fehlt = zuege.filter((z, i) => !da[i]).map(z => z.toUpperCase());
+          pruefe(!fehlt.length, `Im Fahrgastzähler fehlt für diesen Tag noch der Zug ${fehlt.join(', ')}. Bitte dort zuerst anlegen.`);
+          await Promise.all(zuege.map(z => setDoc(doc(db, FZ, `${g.datum}_${z}`, 'reservierungen', 'grp_' + g.id), {
+            name: g.name, anzahl: g.erwachsene + g.kinder, erwachsene: g.erwachsene, kinder: g.kinder, art: 'gruppe', shopGruppe: g.id, erstellt: new Date() })));
         }
         g.status = d.ja ? 'bestaetigt' : 'abgelehnt';
         await setDoc(doc(db, GRP, g.id), g);
@@ -13459,7 +13471,7 @@ function zeige() {
       <div id="sonderfelder" hidden><label>Titel</label><input name="titel" maxlength="60" placeholder="z. B. Weinzug"><label>Beschreibung (im Shop sichtbar)</label><textarea name="beschreibung" maxlength="400" rows="3"></textarea>
       <label>Online-Preise in Cent (0 = Kartenart nicht anbieten)</label>${Kern.ARTEN.map(a => `<div style="display:flex;gap:8px;align-items:center"><span style="flex:1" class="klein">${a.name}</span><input type="number" name="p_${a.id}" min="0" value="0" style="width:110px"></div>`).join('')}</div>
       <div id="sitzfeld"><label>Sitzplätze im Zug (nur nötig, wenn die Fahrt im Fahrgastzähler noch nicht angelegt ist)</label><input type="number" name="sitzplaetze" min="0" max="2000" value="100"></div>
-      <label>Datum</label><input type="date" name="datum" required><label>Abfahrt Neustadt</label><input type="time" name="abfahrt" required><label>Online-Kontingent (Plätze)</label><input type="number" name="kontingent" min="0" value="40" required><label><input type="checkbox" name="aktiv" checked>im Shop anzeigen / online buchbar</label><button>Speichern</button></form></section>`;
+      <label>Datum</label><input type="date" name="datum" required><label>Abfahrt Neustadt</label><input type="time" name="abfahrt" required><label>Online-Plätze für diese Fahrt (feste Zahl, nicht in %)</label><input type="number" name="kontingent" min="0" value="${(d.einstellungen || {}).onlinePlaetze ?? 40}" required><label><input type="checkbox" name="aktiv" checked>im Shop anzeigen / online buchbar</label><button>Speichern</button></form></section>`;
     const ft = $('#ft'), umschalten = () => { $('#sonderfelder').hidden = ft.art.value !== 'sonder'; ft.datum.readOnly = !!ft.id.value; $('#sitzfeld').hidden = ft.art.value === 'sonder' || !!ft.id.value; };
     ft.art.onchange = umschalten; umschalten();
     ft.onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(ft)); x.aktiv = !!x.aktiv; if (x.id) x.art = ft.dataset.art; x.preise = {}; for (const a of Kern.ARTEN) x.preise[a.id] = x['p_' + a.id]; tun('fahrtag', x); };
@@ -13469,7 +13481,7 @@ function zeige() {
         for (const k of ['titel', 'beschreibung', 'datum', 'abfahrt', 'kontingent']) if (ft[k] && f[k] !== undefined) ft[k].value = f[k];
         for (const a of Kern.ARTEN) ft['p_' + a.id].value = (f.preise || {})[a.id] || 0; ft.aktiv.checked = f.aktiv; umschalten(); $('#ftkopf').textContent = 'Fahrt ändern'; ft.scrollIntoView({ behavior: 'smooth' }); } };
   } else if (reiter === 'Gruppen') {
-    inhalt.innerHTML = d.gruppen.map(g => `<div class="box"><b>${esc(g.name)}</b> · ${tag(g.datum)} · ${g.erwachsene} Erw. + ${g.kinder} Kinder<br><span class="klein">${esc(g.email)} · ${esc(g.status)}</span><br>${esc(g.nachricht)}${g.status === 'angefragt' ? `<br><button data-id="${esc(g.id)}" data-ja="1">Bestätigen</button><button class="zweit" data-id="${esc(g.id)}">Ablehnen</button>` : ''}</div>`).join('') || '<section>Keine Anfragen.</section>';
+    inhalt.innerHTML = d.gruppen.map(g => `<div class="box"><b>${esc(g.name)}</b> · ${tag(g.datum)} · ${g.erwachsene} Erw. + ${g.kinder} Kinder · Züge: <b>${(g.zuege || ['d3']).map(z => z.toUpperCase()).join(', ')}</b><br><span class="klein">${esc(g.email)} · ${esc(g.status)}</span><br>${esc(g.nachricht)}${g.status === 'angefragt' ? `<br><button data-id="${esc(g.id)}" data-ja="1">Bestätigen</button><button class="zweit" data-id="${esc(g.id)}">Ablehnen</button>` : ''}</div>`).join('') || '<section>Keine Anfragen.</section>';
     inhalt.onclick = e => { const id = e.target.dataset.id; if (id) tun('gruppeEntscheiden', { id, ja: !!e.target.dataset.ja }, 'Gespeichert (Gruppen zählen nicht zum Online-Kontingent) – bitte der Gruppe noch per E-Mail antworten.'); };
   } else if (reiter === 'Gutscheine') {
     inhalt.innerHTML = `<section><button data-neu="einzel">Neuer Einzelperson-Gutschein</button><button data-neu="familie">Neuer Familien-Gutschein</button></section>` + d.gutscheine.map(g => `<div class="zeile"><code>${esc(g.code)}</code><span>${g.typ === 'familie' ? 'Familie' : 'Einzelperson'} · ${esc(g.status)}${g.kauf ? ' · online gekauft' : ''}</span></div>`).join('') +
@@ -13480,8 +13492,8 @@ function zeige() {
     const kasse = e.quelle === 'kasse';
     inhalt.innerHTML = `<section><h2>${kasse ? 'Preise aus der Kassenapp (Neustadt)' : 'Schalterpreise in Cent'}</h2>${kasse ? '<p class="klein">Diese Preise werden in der Kassenapp gepflegt und hier automatisch übernommen. Änderungen bitte dort vornehmen.</p>' : ''}<form id="pr">${Kern.ARTEN.map(a => kasse
       ? `<div class="zeile"><span>${a.name}</span><span>Schalter ${(e.preise[a.id] / 100).toFixed(2).replace('.', ',')} € · online <b>${(Kern.onlinePreis(e, a.id) / 100).toFixed(2).replace('.', ',')} €</b></span></div>`
-      : `<label>${a.name}</label><input type="number" name="${a.id}" value="${e.preise[a.id]}" min="0">`).join('')}<label>Online-Aufschlag in %</label><input type="number" name="aufschlag" value="${e.aufschlag}" min="0" max="50"><button>Speichern</button></form></section>`;
-    $('#pr').onsubmit = ev => { ev.preventDefault(); const x = Object.fromEntries(new FormData(ev.target)); tun('preise', { aufschlag: x.aufschlag, preise: x }, 'Aufschlag gespeichert.'); };
+      : `<label>${a.name}</label><input type="number" name="${a.id}" value="${e.preise[a.id]}" min="0">`).join('')}<label>Online-Aufschlag in %</label><input type="number" name="aufschlag" value="${e.aufschlag}" min="0" max="50">${e.onlinePlaetze !== undefined ? `<label>Online verkaufte Sitzplätze pro Fahrt (feste Zahl, Standard)</label><input type="number" name="onlinePlaetze" value="${e.onlinePlaetze}" min="0" max="2000">` : ''}<button>Speichern</button></form></section>`;
+    $('#pr').onsubmit = ev => { ev.preventDefault(); const x = Object.fromEntries(new FormData(ev.target)); tun('preise', { aufschlag: x.aufschlag, onlinePlaetze: x.onlinePlaetze, preise: x }, 'Gespeichert.'); };
   }
 }
 document.addEventListener('keydown', async e => {
@@ -13521,7 +13533,7 @@ async function shop() {
   <label>E-Mail-Adresse (hierhin gehen die Codes)</label><input type="email" name="email" required autocomplete="email">
   <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich akzeptiere die <a href="#" data-recht="agb">AGB</a> und habe die <a href="#" data-recht="datenschutz">Datenschutzhinweise</a> gelesen.</span></label>
   <div id="gkm"></div><button class="zweit" id="gkb">Gutschein kaufen: <span id="gksumme"></span></button></form></section>
-  <section><div class="schritt"><span>✉</span><h2>Gruppe ab 16 Personen? Anfrage stellen</h2></div><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.filter(f => !f.nurOnline).map(f => `<option value="${f.id}">${tag(f.datum)}</option>`).join('')}</select>
+  <section><div class="schritt"><span>✉</span><h2>Gruppe ab 16 Personen? Anfrage stellen</h2></div><form id="g"><label>Fahrtag</label><select name="datum">${angebot.fahrtage.filter(f => !f.nurOnline).map(f => `<option value="${f.id}">${tag(f.datum)}</option>`).join('')}</select><label>Mit welchen Zügen möchte die Gruppe fahren?</label><div class="zuege" style="display:flex;gap:10px;flex-wrap:wrap">${['D3', 'D4', 'D5', 'D6'].map(z => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="zuege" value="${z.toLowerCase()}" style="margin-right:6px">${z}</label>`).join('')}</div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label>Erwachsene</label><input type="number" name="erwachsene" min="0" value="0"></div><div><label>Kinder</label><input type="number" name="kinder" min="0" value="0"></div></div>
   <label>Name / Verein</label><input name="name" required><label>E-Mail-Adresse</label><input type="email" name="email" required><label>Nachricht</label><textarea name="nachricht" maxlength="500" rows="3"></textarea>
   <label class="hak"><input type="checkbox" name="zustimmung" required><span>Ich habe die <a href="#" data-recht="datenschutz">Datenschutzhinweise</a> gelesen.</span></label>
@@ -13542,7 +13554,8 @@ async function shop() {
   f.onsubmit = bestellen;
   $('#g').onsubmit = async ev => {
     ev.preventDefault();
-    const d = Object.fromEntries(new FormData(ev.target)); d.zustimmung = !!d.zustimmung;
+    const d = Object.fromEntries(new FormData(ev.target)); d.zustimmung = !!d.zustimmung; d.zuege = new FormData(ev.target).getAll('zuege');
+    if (!d.zuege.length) return $('#gm').innerHTML = '<div class="meldung">Bitte mindestens einen Zug auswählen (D3, D4, D5 oder D6).</div>';
     try { await api('gruppeAnfragen', d); ev.target.reset(); $('#gm').innerHTML = '<div class="meldung gut">Anfrage gesendet. Wir melden uns per E-Mail.</div>'; }
     catch (x) { $('#gm').innerHTML = `<div class="meldung">${esc(x.message)}</div>`; }
   };
