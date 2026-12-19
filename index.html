@@ -13028,11 +13028,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       return out.sort((a, b) => (a.datum + a.abfahrt).localeCompare(b.datum + b.abfahrt));
     }
     // Rechte aus dem Benutzerprofil der anderen Apps: freigegeben = Scanner; buchungsmanagement (oder Admin) = alle Mitarbeiterfunktionen
+    const rechteMerk = {};
     async function rechte() {
       const u = uid(); if (!u) return { scanner: false, manager: false };
-      const [b, a] = [await lese('benutzer', u), await lese('admins', u)];
+      const m = rechteMerk[u]; if (m && Date.now() - m.t < 60000) return m.r; // 1 Minute merken: spart bei jedem Klick zwei Abfragen
+      const [b, a] = await Promise.all([lese('benutzer', u), lese('admins', u)]);
       const manager = !!a || !!(b && b.buchungsmanagement === true);
-      return { scanner: manager || !!(b && b.freigegeben === true), manager };
+      const r = { scanner: manager || !!(b && b.freigegeben === true), manager };
+      rechteMerk[u] = { t: Date.now(), r };
+      return r;
     }
     // Preise kommen von der Kassenapp (Neustadt, "einstellungen/preise-neustadt"); nur der Online-Aufschlag wird im Buchungssystem eingestellt
     const einstellungen = async () => {
@@ -13196,9 +13200,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const personal = {
       async uebersicht() {
         const sort = (l, k) => l.sort((a, b) => String(a[k]).localeCompare(String(b[k])));
-        return { einstellungen: await einstellungen(), fahrtage: await alleFahrtage(),
-          bestellungen: sort(await liste(BES), 'datum'), gruppen: sort(await liste(GRP), 'datum'), gutscheine: sort(await liste(GUT), 'code'),
-          mails: (await liste(MAIL)).sort((a, b) => b.zeit.localeCompare(a.zeit)) };
+        const [e, ft, bes, grp, gut, mail] = await Promise.all([einstellungen(), alleFahrtage(), liste(BES), liste(GRP), liste(GUT), liste(MAIL)]);
+        return { einstellungen: e, fahrtage: ft, bestellungen: sort(bes, 'datum'), gruppen: sort(grp, 'datum'), gutscheine: sort(gut, 'code'),
+          mails: mail.sort((a, b) => b.zeit.localeCompare(a.zeit)) };
       },
       // Scanner: Ticket einlösen UND in die Kassenapp der scannenden Person legen
       async ausgeben(d) {
@@ -13228,7 +13232,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       async fahrtag(d) {
         pruefe(/^\d{4}-\d{2}-\d{2}$/.test(d.datum), 'Datum fehlt.');
         const sonder = d.art === 'sonder', id = sonder ? (text(d.id, 30) || d.datum + '_' + K.zufall(4)) : d.datum;
-        if (!sonder) pruefe(await lese(FZ, fahrtId(d.datum)), 'Für diesen Tag gibt es noch keine D3-Übungsfahrt. Bitte zuerst im Fahrgastzähler (Schulung) die Fahrt anlegen.');
+        if (!sonder) {
+          // Gibt es die Fahrt im Fahrgastzähler noch nicht, wird sie hier angelegt (gleicher Aufbau wie im Fahrgastzähler)
+          const fz = await lese(FZ, fahrtId(d.datum));
+          if (!fz) {
+            const sitz = ganz(d.sitzplaetze, 2000); pruefe(sitz > 0, 'Bitte die Sitzplätze des Zuges angeben.');
+            await setDoc(doc(db, FZ, fahrtId(d.datum)), { fahrtag: d.datum, zug: 'd3', sitzplaetze: sitz, wagen: [], einzelperson: 0, familien: 0, gruppen: 0, erstellt: new Date(), aktualisiert: new Date(), angelegtVon: 'shop' });
+          }
+        }
         const alt = (await lese(FT, id)) || {};
         const f = { ...alt, id, datum: d.datum, art: sonder ? 'sonder' : 'regel', abfahrt: text(d.abfahrt, 5), kontingent: ganz(d.kontingent, 2000), aktiv: !!d.aktiv,
           reserviert: n0(alt.reserviert), ausgegeben: n0(alt.ausgegeben) };
@@ -13389,15 +13400,20 @@ const stoppe = () => { kamera?.getTracks().forEach(t => t.stop()); kamera = null
 const karten = b => b.zeilen.map(z => `<div class="zeile"><b>${z.anzahl} × ${esc(z.name)}</b></div>`).join('');
 
 let rechte = { scanner: true, manager: true };
+let rechteGeladen = false;
 async function lade() {
-  rechte = await api('meineRechte');
+  if (!rechteGeladen) { rechte = await api('meineRechte'); rechteGeladen = true; }
   if (!rechte.scanner) { $('#nav').hidden = true; inhalt.innerHTML = ''; return meldung('Dieses Konto ist nicht freigeschaltet. Bitte mit einem freigeschalteten Konto der Kassen-/Fahrgastzähler-Apps anmelden.'); }
   if (rechte.manager) daten = await api('uebersicht'); else { daten = {}; reiter = 'Einlösen'; }
   $('#nav').hidden = !rechte.manager; // Scanner-Konten sehen nur "Einlösen"
-  $('#nav').innerHTML = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'].map(r => `<button class="${r === reiter ? 'an' : ''}" data-r="${r}">${r}</button>`).join('');
+  $('#nav').innerHTML = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'].map(r => `<button class="${r === reiter ? 'an' : ''}" data-r="${r}">${r}</button>`).join('') + (rechte.manager ? '<button class="zweit" data-neu="1" title="Neu laden" aria-label="Neu laden">↻</button>' : '');
   zeige();
 }
-$('#nav').onclick = e => { if (e.target.dataset.r) { reiter = e.target.dataset.r; meldung(''); lade(); } };
+// Reiterwechsel zeigt sofort die schon geladenen Daten; ↻ lädt neu
+$('#nav').onclick = e => {
+  if (e.target.dataset.r) { reiter = e.target.dataset.r; meldung(''); [...$('#nav').children].forEach(b => b.classList.toggle('an', b.dataset.r === reiter)); if (daten) zeige(); else lade(); }
+  else if (e.target.dataset.neu) { meldung('Aktualisiere …', true); lade().then(() => meldung('')); }
+};
 // Alle Knöpfe laufen hierüber, damit Fehler immer angezeigt werden
 async function tun(aktion, d, ok) { try { const r = await api(aktion, d); meldung(ok || 'Gespeichert.', true); await lade(); return r; } catch (x) { meldung(x.message); } }
 
@@ -13442,8 +13458,9 @@ function zeige() {
       `<section><h2 id="ftkopf">Fahrt anlegen</h2><form id="ft"><input type="hidden" name="id"><label>Art</label><select name="art"><option value="regel">Regelfahrt D3 (mit Karten am Schalter)</option><option value="sonder">Sonderfahrt, z. B. Weinzug (nur online buchbar)</option></select>
       <div id="sonderfelder" hidden><label>Titel</label><input name="titel" maxlength="60" placeholder="z. B. Weinzug"><label>Beschreibung (im Shop sichtbar)</label><textarea name="beschreibung" maxlength="400" rows="3"></textarea>
       <label>Online-Preise in Cent (0 = Kartenart nicht anbieten)</label>${Kern.ARTEN.map(a => `<div style="display:flex;gap:8px;align-items:center"><span style="flex:1" class="klein">${a.name}</span><input type="number" name="p_${a.id}" min="0" value="0" style="width:110px"></div>`).join('')}</div>
+      <div id="sitzfeld"><label>Sitzplätze im Zug (nur nötig, wenn die Fahrt im Fahrgastzähler noch nicht angelegt ist)</label><input type="number" name="sitzplaetze" min="0" max="2000" value="100"></div>
       <label>Datum</label><input type="date" name="datum" required><label>Abfahrt Neustadt</label><input type="time" name="abfahrt" required><label>Online-Kontingent (Plätze)</label><input type="number" name="kontingent" min="0" value="40" required><label><input type="checkbox" name="aktiv" checked>im Shop anzeigen / online buchbar</label><button>Speichern</button></form></section>`;
-    const ft = $('#ft'), umschalten = () => { $('#sonderfelder').hidden = ft.art.value !== 'sonder'; ft.datum.readOnly = !!ft.id.value; };
+    const ft = $('#ft'), umschalten = () => { $('#sonderfelder').hidden = ft.art.value !== 'sonder'; ft.datum.readOnly = !!ft.id.value; $('#sitzfeld').hidden = ft.art.value === 'sonder' || !!ft.id.value; };
     ft.art.onchange = umschalten; umschalten();
     ft.onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(ft)); x.aktiv = !!x.aktiv; if (x.id) x.art = ft.dataset.art; x.preise = {}; for (const a of Kern.ARTEN) x.preise[a.id] = x['p_' + a.id]; tun('fahrtag', x); };
     inhalt.onclick = e => { const t = e.target;
@@ -13470,9 +13487,9 @@ function zeige() {
 document.addEventListener('keydown', async e => {
   if (!daten || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,textarea,select')) return;
   const R = ['Einlösen', 'Bestellungen', 'Fahrtage', 'Gruppen', 'Gutscheine', 'Preise'], n = +e.key;
-  if (n >= 1 && n <= 6 && rechte.manager) { reiter = R[n - 1]; meldung(''); lade(); }
+  if (n >= 1 && n <= 6 && rechte.manager) { $('#nav').children[n - 1].click(); }
   else if (e.key === 's' && reiter === 'Einlösen') scannen();
-  else if (e.key === '/') { e.preventDefault(); if (reiter !== 'Einlösen') { reiter = 'Einlösen'; await lade(); } $('[name=code]').focus(); }
+  else if (e.key === '/') { e.preventDefault(); if (reiter !== 'Einlösen') { $('#nav').children[0].click(); } $('[name=code]').focus(); }
   else if (e.key === 'a' && $('#aus')) $('#aus').click();
 });
 if (App.DEMO && !App.VERBUND) lade(); else if (App.VERBUND) lade().catch(x => meldung(x.message)); else {
